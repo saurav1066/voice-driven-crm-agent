@@ -19,6 +19,10 @@ CONFIRMATIONS = {
     "save", "save it", "please save it", "yes save it", "yes, save it",
     "that's fine. save it", "go ahead and save it",
 }
+READBACKS = {
+    "review", "review the draft", "show me the draft", "show me the draft again",
+    "read it back", "read back the draft",
+}
 RESTARTS = {"restart draft", "reopen contact form", "reopen the contact form"}
 CANCELLATIONS = {"cancel", "stop", "don't save", "do not save", "don't save yet", "do not save yet"}
 PROMPT = """Route the latest user message for a single EspoCRM contact creation workflow.
@@ -175,6 +179,8 @@ class TextAgent:
                     return await self._apply(Turn("open", {}), check_current)
                 if normalized in CONFIRMATIONS:
                     return await self._confirm(check_current)
+                if normalized in READBACKS:
+                    return await self._review(check_current)
                 if self.stage != Stage.IDLE:
                     try:
                         self.observed = await self.browser.read_draft()

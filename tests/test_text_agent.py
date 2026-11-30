@@ -72,6 +72,9 @@ class TextAgentTests(unittest.IsolatedAsyncioTestCase):
         await agent.handle("don't save yet")
         self.assertIn("confirm", await agent.handle("save it"))
         self.assertEqual(browser.saves, [])
+        await agent.handle("don't save yet")
+        self.assertIn("confirm", await agent.handle("Show me the draft again."))
+        self.assertEqual(browser.saves, [])
 
     async def test_model_cannot_dispatch_save(self):
         browser = DraftBrowser()
