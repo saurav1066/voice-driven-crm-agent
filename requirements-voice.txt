@@ -1,0 +1,5 @@
+-r requirements.txt
+numpy==2.5.5
+pywhispercpp==1.5.1
+sounddevice==0.5.3
+webrtcvad-wheels==2.0.14.post1

@@ -31,3 +31,16 @@ ollama pull qwen3:4b
 Try “Help me create a contact,” then give an email and a fictional name. Correct the surname, ask whether email is optional, and check the latest readback. Type `save it` to confirm or `don't save yet` to withdraw approval. The verified record remains in Chrome until you type `/exit`. Start a fresh session for another contact.
 
 Run the workflow unit tests with `.venv/bin/python -m unittest discover -s tests -v`.
+
+## Run the local voice agent on macOS
+
+The voice setup was tested on Apple silicon with Python 3.13. Start Ollama with the text milestone's model installed, allow microphone access for the app launching Python if macOS asks, and make sure audio output is audible. The first voice run downloads the Whisper English model (about 141 MiB). Audio stays in memory. Inference and speaking run locally.
+
+```sh
+.venv/bin/python -m pip install -r requirements-voice.txt
+.venv/bin/python voice_agent.py
+```
+
+Wait for **Listening…**, then speak one instruction at a time. The microphone listens between replies. Say “end session” or press Ctrl+C to close the demo.
+
+Run `.venv/bin/python voice_agent.py --list-devices` to list microphone choices.

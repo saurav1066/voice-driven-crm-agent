@@ -1,0 +1,201 @@
+"""Local macOS microphone and spoken replies for the EspoCRM workflow."""
+
+import argparse
+import asyncio
+from collections import deque
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import sys
+from time import perf_counter
+
+import numpy as np
+import sounddevice as sd
+import webrtcvad
+from playwright.async_api import Error, async_playwright
+from pywhispercpp.model import Model
+
+from crm_browser import ContactBrowser
+from text_agent import LocalModel, TextAgent
+
+SAMPLE_RATE = 16_000
+FRAME_MS = 30
+FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1_000
+MAX_TURN_FRAMES = 500
+MIN_VOICED_RMS = 100
+
+
+@dataclass(frozen=True)
+class Utterance:
+    pcm: bytes
+    last_speech_at: float
+    too_long: bool = False
+
+
+class TurnDetector:
+    """Collect one 16 kHz mono PCM turn with leading and trailing context."""
+
+    def __init__(self) -> None:
+        self.vad = webrtcvad.Vad(2)
+        self.pre_roll: deque[bytes] = deque(maxlen=10)
+        self.frames: list[bytes] = []
+        self.onset = 0
+        self.silence = 0
+        self.voiced_frames = 0
+        self.last_speech_at = 0.0
+
+    def feed(self, frame: bytes, captured_at: float) -> Utterance | None:
+        vad_speech = self.vad.is_speech(frame, SAMPLE_RATE)
+        samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
+        voiced = vad_speech and np.mean(samples * samples) >= MIN_VOICED_RMS ** 2
+        if not self.frames:
+            self.pre_roll.append(frame)
+            self.onset = self.onset + 1 if voiced else 0
+            if self.onset == 3:
+                self.frames.extend(self.pre_roll)
+                self.voiced_frames = self.onset
+                self.last_speech_at = captured_at
+            return None
+
+        self.frames.append(frame)
+        if voiced:
+            self.voiced_frames += 1
+            self.last_speech_at = captured_at
+            self.silence = 0
+        else:
+            self.silence += 1
+        if self.silence >= 20:
+            if self.voiced_frames >= 6:
+                return Utterance(b"".join(self.frames[:-15]), self.last_speech_at)
+            self.frames.clear()
+            self.pre_roll.clear()
+            self.onset = 0
+        if len(self.frames) >= MAX_TURN_FRAMES:
+            return Utterance(b"", self.last_speech_at, too_long=True)
+        return None
+
+
+async def microphone(
+    on_start: Callable[[], int], device: int | None = None,
+) -> AsyncIterator[tuple[int, Utterance]]:
+    loop = asyncio.get_running_loop()
+    frames: asyncio.Queue[tuple[bytes, float] | None] = asyncio.Queue()
+    detector = TurnDetector()
+    revision = 0
+
+    def capture(indata, frame_count, time_info, status):
+        frame = (bytes(indata), perf_counter()) if not status and frame_count == FRAME_SAMPLES else None
+        loop.call_soon_threadsafe(frames.put_nowait, frame)
+
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE, channels=1, dtype="int16",
+        blocksize=FRAME_SAMPLES, callback=capture, device=device,
+    ):
+        while True:
+            try:
+                sample = await asyncio.wait_for(frames.get(), timeout=2)
+            except TimeoutError:
+                raise RuntimeError("The microphone stopped sending audio.") from None
+            if sample is None:
+                raise RuntimeError("The microphone lost audio frames. Restart the voice session.")
+            was_active = bool(detector.frames)
+            turn = detector.feed(*sample)
+            if not was_active and detector.frames:
+                revision = on_start()
+            if turn is not None:
+                detector = TurnDetector()
+                yield revision, turn
+
+
+def load_transcriber() -> Model:
+    return Model(
+        "base.en",
+        models_dir=str(Path(__file__).resolve().parent / ".models"),
+        print_progress=False,
+        print_realtime=False,
+        print_timestamps=False,
+        redirect_whispercpp_logs_to=None,
+    )
+
+
+def transcribe(model: Model, pcm: bytes) -> str:
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32_768
+    segments = model.transcribe(samples, language="en", no_context=True)
+    text = " ".join(segment.text.strip() for segment in segments)
+    return re.sub(r"\[[^\]]*\]", " ", text).strip()
+
+
+async def speak(text: str) -> None:
+    speech = re.sub(r"https://demo\.us\.espocrm\.com/\S+", "", text).strip()
+    launch = asyncio.create_task(asyncio.create_subprocess_exec("/usr/bin/say", speech))
+    try:
+        process = await asyncio.shield(launch)
+        if await process.wait():
+            raise RuntimeError("macOS could not play the spoken reply.")
+    except asyncio.CancelledError:
+        process = await launch
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        raise
+
+
+async def run(model: str, device: int | None) -> None:
+    print("Loading local speech recognition. Use fictional details. Press Ctrl+C to end.", flush=True)
+    transcriber = await asyncio.to_thread(load_transcriber)
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel="chrome")
+        try:
+            page = await browser.new_page()
+            page.set_default_timeout(10_000)
+            agent = TextAgent(ContactBrowser(page), LocalModel(model))
+            while True:
+                print("Listening…", flush=True)
+                async with aclosing(microphone(lambda: 0, device)) as stream:
+                    _, turn = await anext(stream)
+                if turn.too_long:
+                    continue
+                text = await asyncio.to_thread(transcribe, transcriber, turn.pcm)
+                if not text:
+                    continue
+                if text.lower().rstrip(".!") == "end session":
+                    break
+                transcript_at = perf_counter()
+                print(f"You: {text}", flush=True)
+                reply = await agent.handle(text)
+                reply_at = perf_counter()
+                print(f"Agent: {reply}", flush=True)
+                await speak(reply)
+                print(
+                    f"Speech end to transcript {transcript_at - turn.last_speech_at:.2f}s, "
+                    f"workflow {reply_at - transcript_at:.2f}s, "
+                    f"speech end to reply ready {reply_at - turn.last_speech_at:.2f}s, "
+                    f"playback {perf_counter() - reply_at:.2f}s",
+                    flush=True,
+                )
+        finally:
+            await browser.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", default="qwen3:4b")
+    parser.add_argument("--device", type=int, help="Input device index from --list-devices.")
+    parser.add_argument("--list-devices", action="store_true")
+    args = parser.parse_args()
+    if args.list_devices:
+        print(sd.query_devices())
+    elif sys.platform != "darwin":
+        parser.error("The voice prototype uses macOS speech playback.")
+    else:
+        try:
+            asyncio.run(run(args.model, args.device))
+        except KeyboardInterrupt:
+            pass
+        except (OSError, sd.PortAudioError, RuntimeError, Error) as exc:
+            parser.exit(1, f"Voice session stopped: {exc}\n")

@@ -49,3 +49,11 @@ Six unit tests passed with a scripted model and browser. They cover typed tool a
 The live integration used Ollama Qwen3 4B and headed Chrome. It rejected a request to delete an existing contact, opened a draft, accepted email first, asked for a last name, entered Sarah Smith, updated the surname to Miller-0a1116aa, and answered the optional-email question. Cancellation withheld Save, and a new readback required explicit approval. After “save it,” Playwright reloaded record `2c9a7694ebb202c83` and verified the corrected name and email. The integration asserted the expected draft before authorizing the one fictional submission.
 
 The seven model-routed turns took 9.86–15.11 seconds end to end on this machine. Cancellation used a deterministic path and returned immediately at the timing resolution used. Local model latency is a priority for the voice milestone. Microphone, synthesis, and barge-in tests remain pending.
+
+## Milestone 3 voice results
+
+Ten unit tests passed, including the voice turn detector's pre-roll, end silence, transient noise handling, rejection of clipped turns, and filtering of Whisper's blank-audio marker.
+
+On an Apple M3 Pro with Python 3.13, the physical speaker-to-microphone run captured the create request, name, correction, and optional-email question and played their responses. Last detected speech to transcript was 0.80–0.81 seconds for the four accepted turns. Workflow time ranged from 8.52 to 43.26 seconds. Reply playback took 2.82–11.71 seconds. An earlier run transcribed “Tamsin” as “Tamsen,” which appeared in the draft readback. The final acoustic confirmation yielded an empty transcript, so that run stopped before any save. The test input was synthesized and played through the speaker. Human microphone acceptance remains pending.
+
+A separate integration run decoded synthesized PCM through the same VAD and Whisper code, passed each transcript through the actual Ollama and headed Chrome workflow, and played the replies with macOS speech. The recorded “Save it” confirmed the current readback. Playwright reopened `7475a14af096168cf` and verified Alice Miller with blank email. Whisper processing after turn detection was 0.05–0.07 seconds on these fixtures, and the verified Save took 3.33 seconds. This run validates the audio-to-CRM pipeline independently of physical microphone reliability.

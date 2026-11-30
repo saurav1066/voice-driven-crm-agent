@@ -33,3 +33,9 @@ The browser milestone requires only local Python and Chrome plus access to EspoC
 The text prototype uses Ollama and Qwen3 4B over loopback. Each user turn returns one native function call that classifies the request and optionally carries a contact patch. The model gets the latest browser draft for context. Python validates the operation and fields, applies the patch, and produces the response from form observations. There is no model-callable Save. A short explicit confirmation phrase must match a pending readback, and Playwright compares that snapshot with the current form again before clicking.
 
 A CLI exercises the same workflow service that the local voice interface can reuse. A web service is deferred until the voice or reviewer interface needs it. Form answers are limited to verified contact-creation facts.
+
+## Milestone 3 implementation
+
+The macOS voice entry point captures 16 kHz mono microphone PCM with PortAudio. WebRTC VAD groups 30 ms frames into utterances using a short pre-roll and a silence threshold. The audio stays in memory and Whisper base.en transcribes a complete turn locally. The transcript enters the same workflow used by the text CLI and macOS `say` speaks the resulting reply. Record links stay in the terminal. The voice entry point reports end-of-speech to transcript, workflow time, time to reply readiness, and playback duration.
+
+Milestone 3 used half-duplex audio. The turn detector discards clipped utterances instead of passing a partial command to the workflow. The microphone listens between replies.
