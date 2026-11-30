@@ -125,7 +125,11 @@ def transcribe(model: Model, pcm: bytes) -> str:
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32_768
     segments = model.transcribe(samples, language="en", no_context=True)
     text = " ".join(segment.text.strip() for segment in segments)
-    return re.sub(r"\[[^\]]*\]", " ", text).strip()
+    text = re.sub(
+        r"\[[^\]]*\]|\([^()]*(?:music|clicking|typing|laughter|applause|noise|silence|inaudible)[^()]*\)",
+        " ", text, flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", text).strip()
 
 
 async def speak(text: str) -> None:
@@ -168,10 +172,23 @@ class VoiceSession:
             self._emit("listening", "Playback interrupted · listening")
         return revision
 
-    async def respond(self, revision: int, turn: Utterance) -> None:
+    def browser_speech_started(self) -> tuple[int, bool]:
+        # While the model is thinking, wait for words before superseding a recognized request.
+        # Keep immediate interruption during playback, browser actions, or an armed Save.
+        if (
+            self.agent.pending is None
+            and not self.agent.browser_lock.locked()
+            and self.playback is None
+        ):
+            return self.agent.revision, True
+        return self.speech_started(), False
+
+    async def respond(self, revision: int, turn: Utterance, *, tentative: bool = False) -> None:
         if self.finished.is_set():
             return
         if turn.too_long:
+            if tentative:
+                return
             self.agent.abandon_turn(revision)
             await self._play(revision, "That turn was too long. Please try a shorter sentence.")
             return
@@ -180,14 +197,21 @@ class VoiceSession:
         async with self.transcription_lock:
             if revision != self.agent.revision:
                 return
-            self._emit("transcribing", "Transcribing")
+            if not tentative:
+                self._emit("transcribing", "Transcribing")
             text = await asyncio.to_thread(transcribe, self.transcriber, turn.pcm)
         if revision != self.agent.revision:
             return
         if not text:
+            if tentative:
+                return
             self.agent.abandon_turn(revision)
             self._emit("listening", "No words recognized · try again")
             return
+        if tentative:
+            # This utterance began before any current readback was available to confirm.
+            self.agent.abandon_turn(revision)
+            revision = self.speech_started()
         if text.lower().rstrip(".!") == "end session":
             self.finished.set()
             return

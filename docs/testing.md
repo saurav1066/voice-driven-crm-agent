@@ -12,3 +12,5 @@ The local setup was tested on Apple silicon using Python 3.13, Google Chrome, an
 | Physical microphone | An acoustic run captured a name and correction, but the final confirmation produced an empty transcript. Human microphone-to-save and barge-in remain unverified. |
 
 In the acceptance run, model-routed turns took 8.73–14.95 seconds. The direct “Show me the draft again” path took 0.03 seconds. In a separate physical-microphone run, accepted turns reached transcription in about 0.8 seconds after detected speech ended. The first clean-checkout run closed with one Python semaphore cleanup warning.
+
+A separate Chrome session connected over a real Cloudflare Quick Tunnel. An invalid access key was rejected. Generated speech entered through a browser audio stream, interrupted a reply in the browser, corrected Alice Smith to Alice Miller, and confirmed Save. The app verified record `d0a6725314ff853f5` through the live CRM and completed session cleanup. This checks remote audio transport and interruption with generated input. A human headset run remains to be done.
