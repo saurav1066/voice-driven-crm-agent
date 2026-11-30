@@ -169,6 +169,8 @@ class VoiceSession:
         return revision
 
     async def respond(self, revision: int, turn: Utterance) -> None:
+        if self.finished.is_set():
+            return
         if turn.too_long:
             self.agent.abandon_turn(revision)
             await self._play(revision, "That turn was too long. Please try a shorter sentence.")
@@ -193,7 +195,7 @@ class VoiceSession:
         await self.respond_text(revision, text)
 
     async def respond_text(self, revision: int, text: str) -> None:
-        if revision != self.agent.revision:
+        if self.finished.is_set() or revision != self.agent.revision:
             return
         self._emit("user", text)
         self._emit("thinking", "Thinking")

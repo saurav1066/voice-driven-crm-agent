@@ -27,8 +27,8 @@ h1 { margin: 6px 0 0; font-size: clamp(1.85rem, 3.5vw, 3rem); letter-spacing: -.
 .panel-head h2 { margin: 0; font-weight: 650; }
 .panel-head span, .hint, .browser-footer { color: var(--muted); }
 .browser { display: flex; flex-direction: column; }
-.viewport { aspect-ratio: 1200 / 820; min-height: 280px; display: grid; place-items: center; background: #10161d; }
-.viewport img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.viewport { position: relative; aspect-ratio: 1200 / 820; min-height: 280px; display: grid; place-items: center; background: #10161d; }
+.viewport img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 #empty-browser { padding: 20px; text-align: center; color: var(--muted); }
 .browser-footer { flex: 1; min-height: 47px; padding: 13px 17px; border-top: 1px solid var(--border); }
 #result { color: #eaf0f7; margin-bottom: 8px; overflow-wrap: anywhere; }
