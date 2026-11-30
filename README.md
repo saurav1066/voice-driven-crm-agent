@@ -57,3 +57,12 @@ Start Ollama and install the interface dependencies on the Mac that will run the
 Open [the reviewer interface](http://127.0.0.1:8000). Choose **Start voice** for the Mac's microphone and speakers, or **Start text** for a silent session. The CRM pane shows the Chrome page the agent controls. Keep the session open to inspect the saved record, then select **End session**. Use headphones in voice mode. If no microphone is available to the process running Uvicorn, use **Start text** or grant that app microphone access in macOS.
 
 The interface binds to loopback for a local or screen-shared demo. It uses one browser session at a time and needs no hosting account.
+
+
+## Run the browser failure checks
+
+```sh
+.venv/bin/python -m unittest discover -s tests -p 'browser_failures.py' -v
+```
+
+These checks run in Chrome with intercepted fixture pages and create no CRM records. If the live draft disappears, “restart draft” explicitly opens a fresh form. If Save was dispatched and verification failed, inspect the CRM before creating another contact.

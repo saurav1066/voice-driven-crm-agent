@@ -8,7 +8,7 @@ An empty submission stayed on the create route and marked Name invalid. A single
 
 ## Acceptance matrix
 
-The discovery probes above are separate from the project test suite. See the Milestone 1 results below for executed browser checks.
+The discovery probes above are separate from the project test suite. See the milestone results below for executed checks.
 
 | Case | Level | Pass condition |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ The discovery probes above are separate from the project test suite. See the Mil
 | Save failure | Browser integration | A failed submission produces no success claim. |
 | Uncertain Save | Unit and browser integration | Reconcile using UI evidence and prevent an automatic retry after dispatch. |
 | Unsupported request | Text integration | Agent explains the supported workflow without unrelated mutations. |
-| Session isolation | Hosted integration | Two sessions see only their own browser frames, actions, and transcript. |
+| Session isolation | Local integration | A competing tab receives no session data. A subsequent session gets a fresh browser context and transcript. |
 
 ## Milestone 1 live Playwright results
 
@@ -73,3 +73,28 @@ All 16 existing unit tests passed. The JavaScript parsed and the installed Pytho
 A Chrome integration run opened the localhost page, received live 1200-pixel frames from the controlled Chrome session, entered a fictional contact through the text composer, and verified the saved contact in EspoCRM. The final preview showed the actual contact detail and matching fields alongside the transcript and record link. A cross-origin WebSocket was rejected and a second tab could not receive the first tab's frames. After moving Chrome ownership to the local server, one run saved and verified record `b9358c2c8bcc5c485`, ended the text session, opened a fresh voice session with the Mac's physical microphone and an empty transcript, and ended capture from the page.
 
 Human spoken interaction and acoustic barge-in through the reviewer page remain pending.
+
+## Milestone 6 acceptance review
+
+The table combines rerun checks, earlier live evidence, and outstanding acceptance. The browser fault fixtures are intercepted locally and create no records.
+
+| Case | Evidence and status |
+| --- | --- |
+| Happy path and correction | Live text against EspoCRM, prior reviewer UI save, and prior generated-audio integration. Human microphone-to-save remains pending. |
+| Speech interruption | Automated turn and playback tests plus a prior real macOS playback-process cancellation. Human barge-in remains pending. |
+| Contextual question | Live text and prior generated-audio integration preserved the draft. Human voice remains pending. |
+| Out-of-order details and missing information | Live text supplied email before name and prompted for the missing last name. |
+| Invalid information | The browser adapter rejected malformed email before dispatch. EspoCRM's own malformed-email behavior remains untested. |
+| Cancel before Save and stale actions | Unit tests cover cancellation, late model results, overlapping input, an in-flight fill, and the dispatch boundary. Prior live Chrome rejection tests exercised revision and DOM changes. |
+| Browser failure | A missing Save control is reported before dispatch and the fixture can be reopened. A unit test covers the explicit restart command after the draft disappears. |
+| Save failure and uncertain result | A fixture shows a save error after one click. Another redirects to a detail view with the wrong name. Both withhold verified success and block another write. Prior manual reconciliation through Contacts found a record after a reported verification failure. |
+| Unsupported request | A live text request to delete an existing contact was rejected. |
+| Session isolation | Local Chrome integration rejects a competing tab and cross-origin socket. A new voice session starts with an empty transcript and a fresh context. |
+
+A single-prompt Ollama benchmark produced a correct correction tool call in 8.31 seconds at the default context and 8.07 seconds with a 2,048-token context after a context change. A warm repeat took 6.57 seconds. A separate comparison found that the model still emitted hundreds of evaluation tokens and unused prose with `think: false`, including with a `/no_think` suffix. These spot measurements do not establish a reliable improvement, so the model configuration remains unchanged.
+
+The first live rerun halted before Save because the model classified “Show me the draft again” as a form question. Known readback phrases now go directly through browser verification and request confirmation. Broader paraphrases still use the local model. The second live run verified record `d52a5d6fef3bee83a` after the correction. The direct readback took 0.03 seconds, and model-routed turns took 8.73–14.95 seconds. The reviewer lifecycle rerun also passed, including physical microphone start and stop.
+
+### Outstanding human check
+
+With headphones, start voice from the reviewer page. Give a fictional email before the name, then interrupt a readback with a surname correction. Verify that playback stops and the new readback shows the corrected surname. Ask whether email is optional, say “don't save yet,” and check that the form stays open. Request a fresh readback, say “save it,” and compare the visible saved record with the confirmed values. Record any recognition errors, response delays, and whether the record was actually verified.
