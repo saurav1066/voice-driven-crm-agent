@@ -65,3 +65,11 @@ All 16 unit tests passed. The new tests cover late model results, an in-flight f
 Headed Chrome against the public demo blocked Save when the revision guard rejected the turn and when the form changed after initial validation. Both cases remained on the create form with zero dispatched saves. A separate headed run through the changed dispatcher saved and reopened fictional contact `37fb386fb309802af`, verifying its corrected name and email.
 
 The actual macOS speech process exited 2 ms after cancellation was requested in one isolated run. That timing starts at software cancellation and excludes speech detection and audio buffering. Live human barge-in with headphones remains pending. The app currently relies on headphones for playback isolation.
+
+## Milestone 5 reviewer interface results
+
+All 16 existing unit tests passed. The JavaScript parsed and the installed Python dependencies passed their consistency check.
+
+A Chrome integration run opened the localhost page, received live 1200-pixel frames from the controlled Chrome session, entered a fictional contact through the text composer, and verified the saved contact in EspoCRM. The final preview showed the actual contact detail and matching fields alongside the transcript and record link. A cross-origin WebSocket was rejected and a second tab could not receive the first tab's frames. After moving Chrome ownership to the local server, one run saved and verified record `b9358c2c8bcc5c485`, ended the text session, opened a fresh voice session with the Mac's physical microphone and an empty transcript, and ended capture from the page.
+
+Human spoken interaction and acoustic barge-in through the reviewer page remain pending.

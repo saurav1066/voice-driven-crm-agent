@@ -78,7 +78,7 @@ class TurnDetector:
 
 
 async def microphone(
-    on_start: Callable[[], int], device: int | None = None,
+    on_start: Callable[[], int], device: int | None, on_ready: Callable[[], None],
 ) -> AsyncIterator[tuple[int, Utterance]]:
     loop = asyncio.get_running_loop()
     frames: asyncio.Queue[tuple[bytes, float] | None] = asyncio.Queue()
@@ -93,6 +93,7 @@ async def microphone(
         samplerate=SAMPLE_RATE, channels=1, dtype="int16",
         blocksize=FRAME_SAMPLES, callback=capture, device=device,
     ):
+        on_ready()
         while True:
             try:
                 sample = await asyncio.wait_for(frames.get(), timeout=2)
@@ -147,12 +148,14 @@ async def speak(text: str) -> None:
 
 class VoiceSession:
     def __init__(
-        self, agent: TextAgent, transcriber: Model,
-        speaker: Callable[[str], Awaitable[None]] = speak,
+        self, agent: TextAgent, transcriber: Model | None,
+        speaker: Callable[[str], Awaitable[None]] | None = speak,
+        on_event: Callable[[str, str], None] | None = None,
     ):
         self.agent = agent
         self.transcriber = transcriber
         self.speaker = speaker
+        self.on_event = on_event
         self.transcription_lock = asyncio.Lock()
         self.playback: asyncio.Task[None] | None = None
         self.finished = asyncio.Event()
@@ -162,46 +165,63 @@ class VoiceSession:
         revision = self.agent.begin_turn(interrupted_playback=playing)
         if playing:
             self.playback.cancel()
-            print("Playback interrupted.", flush=True)
+            self._emit("listening", "Playback interrupted · listening")
         return revision
 
     async def respond(self, revision: int, turn: Utterance) -> None:
+        if self.finished.is_set():
+            return
         if turn.too_long:
             self.agent.abandon_turn(revision)
             await self._play(revision, "That turn was too long. Please try a shorter sentence.")
             return
+        if self.transcriber is None:
+            raise RuntimeError("Speech recognition is unavailable in this session.")
         async with self.transcription_lock:
             if revision != self.agent.revision:
                 return
-            print("Transcribing…", flush=True)
+            self._emit("transcribing", "Transcribing")
             text = await asyncio.to_thread(transcribe, self.transcriber, turn.pcm)
         if revision != self.agent.revision:
             return
         if not text:
             self.agent.abandon_turn(revision)
-            print("No words recognized. Try again.", flush=True)
+            self._emit("listening", "No words recognized · try again")
             return
         if text.lower().rstrip(".!") == "end session":
             self.finished.set()
             return
-        transcript_at = perf_counter()
-        print(f"You: {text}\nThinking…", flush=True)
+        self._emit("timing", f"Speech to transcript {perf_counter() - turn.last_speech_at:.2f}s")
+        await self.respond_text(revision, text)
+
+    async def respond_text(self, revision: int, text: str) -> None:
+        if self.finished.is_set() or revision != self.agent.revision:
+            return
+        self._emit("user", text)
+        self._emit("thinking", "Thinking")
+        started = perf_counter()
         reply = await self.agent.handle(text, revision=revision)
         if reply and revision == self.agent.revision:
-            print(
-                f"Last detected speech to transcript {transcript_at - turn.last_speech_at:.2f}s, "
-                f"workflow {perf_counter() - transcript_at:.2f}s",
-                flush=True,
-            )
+            self._emit("timing", f"Workflow {perf_counter() - started:.2f}s")
             await self._play(revision, reply)
         elif reply and reply == self.agent.save_result:
-            # Report an already-dispatched save without talking over the interruption.
-            print(f"Agent: {reply}", flush=True)
+            self._emit("result", reply)
+
+    def _emit(self, kind: str, message: str) -> None:
+        if self.on_event is not None:
+            self.on_event(kind, message)
+        else:
+            print(f"{kind.capitalize()}: {message}", flush=True)
 
     async def _play(self, revision: int, reply: str) -> None:
         if revision != self.agent.revision:
             return
-        print(f"Agent: {reply}\nSpeaking…", flush=True)
+        kind = "result" if reply == self.agent.save_result else "agent"
+        self._emit(kind, reply)
+        if self.speaker is None:
+            self._emit("listening", "Ready for text")
+            return
+        self._emit("speaking", "Speaking")
         playback = asyncio.create_task(self.speaker(reply))
         self.playback = playback
         try:
@@ -212,6 +232,8 @@ class VoiceSession:
         finally:
             if self.playback is playback:
                 self.playback = None
+                if revision == self.agent.revision:
+                    self._emit("listening", "Listening")
 
     async def run(self, device: int | None) -> None:
         tasks: set[asyncio.Task[None]] = set()
@@ -219,10 +241,14 @@ class VoiceSession:
         def turn_done(task: asyncio.Task[None]) -> None:
             tasks.discard(task)
             if not task.cancelled() and task.exception():
-                print(f"Voice turn failed: {task.exception()}", flush=True)
+                self._emit("error", f"Voice turn failed: {task.exception()}")
 
         async def capture() -> None:
-            async with aclosing(microphone(self.speech_started, device)) as stream:
+            stream = microphone(
+                self.speech_started, device,
+                lambda: self._emit("listening", "Listening"),
+            )
+            async with aclosing(stream):
                 async for revision, turn in stream:
                     task = asyncio.create_task(self.respond(revision, turn))
                     tasks.add(task)

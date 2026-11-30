@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>CRM Voice Agent</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <p class="eyebrow">ESPOCRM · CONTACT CREATION</p>
+        <h1>CRM Voice Agent</h1>
+      </div>
+      <p class="status" id="status" data-state="idle" role="status">Session idle</p>
+    </header>
+    <div class="workspace">
+      <section class="panel browser" aria-labelledby="browser-title">
+        <div class="panel-head"><h2 id="browser-title">CRM browser</h2><span id="frame-label">Awaiting session</span></div>
+        <div class="viewport">
+          <div id="empty-browser">Start a session to view the live CRM.</div>
+          <img id="frame" alt="Live view of the Chromium session controlled by the agent" hidden>
+        </div>
+        <footer class="browser-footer">
+          <div id="result" hidden><span id="result-text"></span> <a id="record" target="_blank" rel="noopener" hidden>Open CRM record</a></div>
+          <span id="view-note">Read-only preview</span>
+        </footer>
+      </section>
+
+      <section class="panel conversation" aria-labelledby="conversation-title">
+        <div class="panel-head"><h2 id="conversation-title">Conversation</h2><span id="active-mode">Local session</span></div>
+        <div id="transcript" class="transcript" role="log" aria-label="Transcript" aria-live="polite">
+          <p class="hint">Ask the agent to create a contact. Use fictional details and review the readback before saying or typing “save it.”</p>
+        </div>
+        <form id="composer">
+          <label class="sr-only" for="message">Message</label>
+          <input id="message" placeholder="Type a message" maxlength="1000" autocomplete="off" disabled>
+          <button type="submit" id="send" disabled>Send</button>
+        </form>
+        <div class="controls">
+          <button id="start-voice" class="primary" type="button">Start voice</button>
+          <button id="start-text" type="button">Start text</button>
+          <button id="end" type="button" hidden>End session</button>
+        </div>
+        <p class="hint session-note">Use headphones for voice interruptions.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
