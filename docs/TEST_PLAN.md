@@ -98,3 +98,9 @@ The first live rerun halted before Save because the model classified “Show me 
 ### Outstanding human check
 
 With headphones, start voice from the reviewer page. Give a fictional email before the name, then interrupt a readback with a surname correction. Verify that playback stops and the new readback shows the corrected surname. Ask whether email is optional, say “don't save yet,” and check that the form stays open. Request a fresh readback, say “save it,” and compare the visible saved record with the confirmed values. Record any recognition errors, response delays, and whether the record was actually verified.
+
+## Milestone 7 clean-checkout rehearsal
+
+Exported merged source to a fresh directory and installed `requirements-ui.txt` in a new Python 3.13 virtual environment on Apple silicon. The Mac already had Google Chrome, Ollama, and Qwen3 4B. Whisper downloaded into the fresh checkout during its first voice session. Dependency consistency, all 17 unit tests, and all 3 isolated Playwright fault tests passed.
+
+The reviewer UI streamed Chrome and verified fictional EspoCRM record `22eb28112b050c48c` from a text session. It ended the session, opened and stopped the physical microphone in a clean voice session, and closed the service. Python reported one semaphore cleanup warning at process exit. Human microphone-to-save and acoustic barge-in remain pending. The [reviewer guide](REVIEWER_GUIDE.md) includes the rehearsal steps and access options.

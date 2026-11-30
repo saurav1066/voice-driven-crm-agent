@@ -2,6 +2,23 @@
 
 A Cedric engineering assessment prototype for creating one contact through the public EspoCRM demo. The intended reviewer experience is to speak, watch the actual browser, correct the draft, confirm it, and see the saved record.
 
+## Start the reviewer demo
+
+The verified setup uses an Apple silicon Mac, Python 3.13, Google Chrome, Ollama, and internet access to the EspoCRM public demo. Use headphones for voice interruptions. Start the Ollama app or run `ollama serve` in a separate terminal if it is not already running.
+
+From the repository root:
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements-ui.txt
+ollama pull qwen3:4b
+.venv/bin/python -m uvicorn reviewer_app:app --host 127.0.0.1 --port 8000
+```
+
+Open [the reviewer interface](http://127.0.0.1:8000) on that Mac. Choose **Start voice** and allow microphone access for the app running Python if macOS asks. The first voice session downloads an English Whisper model (about 141 MiB). **Start text** runs the same CRM workflow in silence. Keep the session open to inspect the verified record, then select **End session**.
+
+The interface is local and can be screen-shared. It requires no cloud API or hosting account. See the [reviewer walkthrough and access instructions](docs/REVIEWER_GUIDE.md) and the [recorded test results](docs/TEST_PLAN.md).
+
 ## Run the browser milestone
 
 Requires Python 3.11 or later, Google Chrome, and internet access to the public EspoCRM demo. No API or hosting account is required.
@@ -44,20 +61,6 @@ The voice setup was tested on Apple silicon with Python 3.13. Start Ollama with 
 Use headphones and wait for **Listening continuously**, then speak one instruction at a time. Pause briefly to end the turn. Check the printed transcript and CRM form, then say “save it” when the readback is correct. Say “end session” while listening or press Ctrl+C to close the demo. You can interrupt while the agent speaks. If you interrupt a readback, review the draft again before confirming. Speakers can feed the agent’s own voice back into the microphone, so headphones are needed for the current interruption mode.
 
 If the default input is unavailable, run `.venv/bin/python voice_agent.py --list-devices` and pass the microphone number with `--device`. The separate text CLI remains available.
-
-## Open the local reviewer interface
-
-Start Ollama and install the interface dependencies on the Mac that will run the demo.
-
-```sh
-.venv/bin/python -m pip install -r requirements-ui.txt
-.venv/bin/python -m uvicorn reviewer_app:app --host 127.0.0.1 --port 8000
-```
-
-Open [the reviewer interface](http://127.0.0.1:8000). Choose **Start voice** for the Mac's microphone and speakers, or **Start text** for a silent session. The CRM pane shows the Chrome page the agent controls. Keep the session open to inspect the saved record, then select **End session**. Use headphones in voice mode. If no microphone is available to the process running Uvicorn, use **Start text** or grant that app microphone access in macOS.
-
-The interface binds to loopback for a local or screen-shared demo. It uses one browser session at a time and needs no hosting account.
-
 
 ## Run the browser failure checks
 
