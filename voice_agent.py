@@ -18,7 +18,7 @@ from playwright.async_api import Error, async_playwright
 from pywhispercpp.model import Model
 
 from crm_browser import ContactBrowser
-from text_agent import LocalModel, TextAgent
+from text_agent import LocalModel, Stage, TextAgent
 
 SAMPLE_RATE = 16_000
 FRAME_MS = 30
@@ -168,10 +168,19 @@ class VoiceSession:
             self._emit("listening", "Playback interrupted · listening")
         return revision
 
-    async def respond(self, revision: int, turn: Utterance) -> None:
+    def browser_speech_started(self) -> tuple[int, bool]:
+        # Before the form opens, a noise-only burst must not discard a recognized request.
+        # Once a browser action or playback begins, preserve immediate interruption.
+        if self.agent.stage == Stage.IDLE and not self.agent.browser_lock.locked() and self.playback is None:
+            return self.agent.revision, True
+        return self.speech_started(), False
+
+    async def respond(self, revision: int, turn: Utterance, *, tentative: bool = False) -> None:
         if self.finished.is_set():
             return
         if turn.too_long:
+            if tentative:
+                return
             self.agent.abandon_turn(revision)
             await self._play(revision, "That turn was too long. Please try a shorter sentence.")
             return
@@ -180,14 +189,19 @@ class VoiceSession:
         async with self.transcription_lock:
             if revision != self.agent.revision:
                 return
-            self._emit("transcribing", "Transcribing")
+            if not tentative:
+                self._emit("transcribing", "Transcribing")
             text = await asyncio.to_thread(transcribe, self.transcriber, turn.pcm)
         if revision != self.agent.revision:
             return
         if not text:
+            if tentative:
+                return
             self.agent.abandon_turn(revision)
             self._emit("listening", "No words recognized · try again")
             return
+        if tentative:
+            revision = self.speech_started()
         if text.lower().rstrip(".!") == "end session":
             self.finished.set()
             return

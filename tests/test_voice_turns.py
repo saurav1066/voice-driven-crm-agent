@@ -76,3 +76,21 @@ class VoiceInterruptionTests(unittest.IsolatedAsyncioTestCase):
         await playback
         self.assertIn("confirm", await agent.handle("save it", revision=revision))
         self.assertEqual(browser.saves, [])
+
+    async def test_blank_browser_audio_preserves_the_initial_request(self):
+        from unittest.mock import patch
+        from test_text_agent import DraftBrowser, ScriptedModel
+        from text_agent import Stage, TextAgent
+        from voice_agent import Utterance, VoiceSession
+
+        agent = TextAgent(DraftBrowser(), ScriptedModel())
+        voice = VoiceSession(agent, Mock(), speaker=None)
+        accepted = agent.begin_turn()
+        revision, tentative = voice.browser_speech_started()
+        self.assertTrue(tentative)
+        with patch("voice_agent.transcribe", return_value=""):
+            await voice.respond(revision, Utterance(b"", 0), tentative=tentative)
+        self.assertEqual(agent.revision, accepted)
+        self.assertIn("last name", await agent.handle("Help me create a contact.", revision=accepted))
+        self.assertEqual(agent.stage, Stage.DRAFT)
+        self.assertFalse(voice.browser_speech_started()[1])

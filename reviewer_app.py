@@ -118,6 +118,7 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
             transcriber = await asyncio.to_thread(load_transcriber) if with_voice else None
             detector = TurnDetector()
             revision = 0
+            tentative = False
 
             async def speak_in_browser(text: str) -> None:
                 nonlocal audio_id
@@ -153,7 +154,7 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
                 task.add_done_callback(turn_done)
 
             async def receive() -> None:
-                nonlocal detector, revision
+                nonlocal detector, revision, tentative
                 while True:
                     message = await socket.receive()
                     if message["type"] == "websocket.disconnect":
@@ -165,10 +166,10 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
                         was_active = bool(detector.frames)
                         turn = detector.feed(frame, perf_counter())
                         if not was_active and detector.frames:
-                            revision = voice.speech_started()
+                            revision, tentative = voice.browser_speech_started()
                         if turn is not None:
                             detector = TurnDetector()
-                            start_turn(voice.respond(revision, turn))
+                            start_turn(voice.respond(revision, turn, tentative=tentative))
                         continue
                     raw = message.get("text", "")
                     if len(raw) > 4_000:

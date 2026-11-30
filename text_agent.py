@@ -19,6 +19,7 @@ CONFIRMATIONS = {
     "save", "save it", "please save it", "yes save it", "yes, save it",
     "that's fine. save it", "go ahead and save it",
 }
+OPENERS = {"create a contact", "help me create a contact", "create a new contact"}
 READBACKS = {
     "review", "review the draft", "show me the draft", "show me the draft again",
     "read it back", "read back the draft",
@@ -172,6 +173,8 @@ class TextAgent:
                     return self.save_result
                 if normalized in CANCELLATIONS:
                     return self._cancel()
+                if normalized in OPENERS:
+                    return await self._apply(Turn("open", {}), check_current)
                 if normalized in RESTARTS:
                     self._clear_confirmation()
                     self.stage = Stage.IDLE
