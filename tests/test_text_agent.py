@@ -72,6 +72,9 @@ class TextAgentTests(unittest.IsolatedAsyncioTestCase):
         await agent.handle("don't save yet")
         self.assertIn("confirm", await agent.handle("save it"))
         self.assertEqual(browser.saves, [])
+        await agent.handle("don't save yet")
+        self.assertIn("confirm", await agent.handle("Show me the draft again."))
+        self.assertEqual(browser.saves, [])
 
     async def test_model_cannot_dispatch_save(self):
         browser = DraftBrowser()
@@ -90,6 +93,28 @@ class TextAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("draft changed", await agent.handle("save it"))
         self.assertEqual(browser.saves, [])
 
+    async def test_restart_recovers_from_missing_form(self):
+        class LostForm(DraftBrowser):
+            available = True
+
+            async def read_draft(self):
+                if not self.available:
+                    raise AssertionError("Draft route no longer matches.")
+                return await super().read_draft()
+
+            async def open_draft(self, *, check_current=None):
+                self.available = True
+                self.contact = Contact("", "", "")
+
+        browser = LostForm()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("initial last name")
+        browser.available = False
+        self.assertIn("restart draft", await agent.handle("what goes here?"))
+        self.assertIn("last name", await agent.handle("restart draft"))
+        self.assertIsNone(agent.pending)
+        self.assertEqual(agent.stage, Stage.DRAFT)
+
     async def test_unresolved_save_blocks_followup_submission(self):
         browser = DraftBrowser()
         browser.save_error = SaveUnresolved("Save could not be verified.")
@@ -98,6 +123,7 @@ class TextAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("could not be verified", await agent.handle("save it"))
         self.assertEqual(agent.stage, Stage.UNRESOLVED)
         await agent.handle("save it")
+        self.assertIn("could not be verified", await agent.handle("restart draft"))
         self.assertEqual(len(browser.saves), 1)
 
 

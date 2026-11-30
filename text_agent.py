@@ -19,6 +19,11 @@ CONFIRMATIONS = {
     "save", "save it", "please save it", "yes save it", "yes, save it",
     "that's fine. save it", "go ahead and save it",
 }
+READBACKS = {
+    "review", "review the draft", "show me the draft", "show me the draft again",
+    "read it back", "read back the draft",
+}
+RESTARTS = {"restart draft", "reopen contact form", "reopen the contact form"}
 CANCELLATIONS = {"cancel", "stop", "don't save", "do not save", "don't save yet", "do not save yet"}
 PROMPT = """Route the latest user message for a single EspoCRM contact creation workflow.
 Call contact_turn exactly once. Never answer in prose.
@@ -167,10 +172,22 @@ class TextAgent:
                     return self.save_result
                 if normalized in CANCELLATIONS:
                     return self._cancel()
+                if normalized in RESTARTS:
+                    self._clear_confirmation()
+                    self.stage = Stage.IDLE
+                    self.observed = None
+                    return await self._apply(Turn("open", {}), check_current)
                 if normalized in CONFIRMATIONS:
                     return await self._confirm(check_current)
+                if normalized in READBACKS:
+                    return await self._review(check_current)
                 if self.stage != Stage.IDLE:
-                    self.observed = await self.browser.read_draft()
+                    try:
+                        self.observed = await self.browser.read_draft()
+                    except (Error, AssertionError) as exc:
+                        raise ContactError(
+                            "The contact form is unavailable. Say 'restart draft' to open a new form."
+                        ) from exc
                     check_current()
                 observed = self.observed
 
