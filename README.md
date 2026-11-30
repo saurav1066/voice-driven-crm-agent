@@ -1,6 +1,18 @@
 # Voice-driven EspoCRM agent
 
-A Cedric engineering assessment prototype for creating one contact through the public EspoCRM demo. The reviewer will be able to speak, watch the browser, correct the draft, confirm it, and inspect the saved record.
+A Cedric engineering assessment prototype for creating one contact through the public EspoCRM demo. The intended reviewer experience is to speak, watch the actual browser, correct the draft, confirm it, and see the saved record.
+
+## Run the browser milestone
+
+Requires Python 3.11 or later, Google Chrome, and internet access to the public EspoCRM demo. No API or hosting account is required.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python demo_contact.py
+```
+
+Watch Chrome open the Contacts form. The script checks validation for a missing last name and an invalid email, changes Smith to a uniquely suffixed Miller, and prints the values read from the form. Type `SAVE` to create one fictional contact or `CANCEL` to exit before submission. After Save, the script reloads the detail view, verifies the displayed name and email, and prints the record URL. Press Enter to close Chrome. Use `--headless` for a terminal-only run. If a save result is uncertain, inspect the CRM before running another submission.
 
 - [Project scope and success criteria](docs/PROJECT_SPEC.md)
 - [Architecture and decisions](docs/ARCHITECTURE.md)

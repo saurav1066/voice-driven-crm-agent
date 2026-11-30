@@ -8,7 +8,7 @@ An empty submission stayed on the create route and marked Name invalid. A single
 
 ## Acceptance matrix
 
-The discovery probes above are separate from the project test suite. Project acceptance checks are pending.
+The discovery probes above are separate from the project test suite. See the Milestone 1 results below for executed browser checks.
 
 | Case | Level | Pass condition |
 | --- | --- | --- |
@@ -26,3 +26,18 @@ The discovery probes above are separate from the project test suite. Project acc
 | Uncertain Save | Unit and browser integration | Reconcile using UI evidence and prevent an automatic retry after dispatch. |
 | Unsupported request | Text integration | Agent explains the supported workflow without unrelated mutations. |
 | Session isolation | Hosted integration | Two sessions see only their own browser frames, actions, and transcript. |
+
+## Milestone 1 live Playwright results
+
+Ran locally with Python 3.13, Playwright 1.58.0, and installed Google Chrome against the U.S. demo.
+
+| Check | Result |
+| --- | --- |
+| Login and form navigation | Passed. Used the visible login button and exact observed Contacts and Create Contact link targets. The authenticated URL included `?l=en_US`. |
+| Missing last name | Passed. The browser adapter rejected the empty draft before Save. |
+| Invalid email | Passed. The adapter read the native email input validity and rejected `invalid` before Save. EspoCRM's own malformed-email submission behavior remains untested. |
+| Cancel before Save | Passed in the headless CLI run. Entering CANCEL exited before the save method. |
+| Correction, Save, and reopen | Passed in headed Chrome. The run changed Smith to Miller-f74811e6, received explicit CLI approval, and matched the displayed name and email before and after reloading the same record ID, `8329e238880884b6d`. |
+| Reconcile a verification failure | An earlier run submitted successfully but its verifier timed out while returning from Edit. A separate read-only Contacts list check reopened record `dbb734635dc3f834a` and found the expected name and email. The final implementation verifies the detail fields directly and reloads the record without entering Edit. |
+
+The browser portions above were exercised. Text and voice acceptance, deployment, and injected save failures remain pending.
