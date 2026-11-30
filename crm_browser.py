@@ -118,6 +118,8 @@ class ContactBrowser:
             raise ContactError("Save has already been attempted in this session.")
         if await self.validate_draft() != confirmed:
             raise ContactError("The draft changed. Review its current values before saving.")
+        if not await self.save_button.is_visible():
+            raise ContactError("Save is unavailable. Reopen or review the CRM form.")
         if self.save_attempted:
             raise ContactError("Save has already been attempted in this session.")
         if check_current is not None:
