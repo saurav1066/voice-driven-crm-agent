@@ -93,4 +93,37 @@ class VoiceInterruptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agent.revision, accepted)
         self.assertIn("last name", await agent.handle("Help me create a contact.", revision=accepted))
         self.assertEqual(agent.stage, Stage.DRAFT)
+        self.assertTrue(voice.browser_speech_started()[1])
+        async with agent.browser_lock:
+            self.assertFalse(voice.browser_speech_started()[1])
+
+
+    async def test_blank_browser_audio_preserves_a_name_that_is_being_routed(self):
+        import asyncio
+        from unittest.mock import patch
+        from test_text_agent import DraftBrowser
+        from text_agent import TextAgent, Turn
+        from voice_agent import Utterance, VoiceSession
+
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class NameModel:
+            async def route(self, text, observed):
+                started.set()
+                await release.wait()
+                return Turn("update", {"first_name": "John", "last_name": "Smith"})
+
+        browser = DraftBrowser()
+        agent = TextAgent(browser, NameModel())
+        voice = VoiceSession(agent, Mock(), speaker=None)
+        await agent.handle("Help me create a contact.")
+        processing = asyncio.create_task(agent.handle("John Smith"))
+        await started.wait()
+        revision, tentative = voice.browser_speech_started()
+        self.assertTrue(tentative)
+        with patch("voice_agent.transcribe", return_value=""):
+            await voice.respond(revision, Utterance(b"", 0), tentative=tentative)
+        release.set()
+        self.assertIn("John Smith", await processing)
+        self.assertEqual(browser.contact.last_name, "Smith")
         self.assertFalse(voice.browser_speech_started()[1])

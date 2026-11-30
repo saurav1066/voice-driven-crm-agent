@@ -18,7 +18,7 @@ from playwright.async_api import Error, async_playwright
 from pywhispercpp.model import Model
 
 from crm_browser import ContactBrowser
-from text_agent import LocalModel, Stage, TextAgent
+from text_agent import LocalModel, TextAgent
 
 SAMPLE_RATE = 16_000
 FRAME_MS = 30
@@ -169,9 +169,13 @@ class VoiceSession:
         return revision
 
     def browser_speech_started(self) -> tuple[int, bool]:
-        # Before the form opens, a noise-only burst must not discard a recognized request.
-        # Once a browser action or playback begins, preserve immediate interruption.
-        if self.agent.stage == Stage.IDLE and not self.agent.browser_lock.locked() and self.playback is None:
+        # While the model is thinking, wait for words before superseding a recognized request.
+        # Keep immediate interruption during playback, browser actions, or an armed Save.
+        if (
+            self.agent.pending is None
+            and not self.agent.browser_lock.locked()
+            and self.playback is None
+        ):
             return self.agent.revision, True
         return self.speech_started(), False
 
@@ -201,6 +205,8 @@ class VoiceSession:
             self._emit("listening", "No words recognized · try again")
             return
         if tentative:
+            # This utterance began before any current readback was available to confirm.
+            self.agent.abandon_turn(revision)
             revision = self.speech_started()
         if text.lower().rstrip(".!") == "end session":
             self.finished.set()
