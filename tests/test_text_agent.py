@@ -1,3 +1,4 @@
+import asyncio
 import json
 import unittest
 from dataclasses import replace
@@ -117,3 +118,103 @@ class LocalModelTests(unittest.TestCase):
                 }]}}
                 model.opener.open.return_value = BytesIO(json.dumps(payload).encode())
                 self.assertEqual(model._route("test text", None), expected)
+
+
+class InterruptedAgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_model_result_cannot_overwrite_latest_draft(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class Model:
+            async def route(self, text, observed):
+                if text == "old":
+                    started.set()
+                    await release.wait()
+                return Turn("update", {"last_name": "Smith" if text == "old" else "Miller"})
+
+        browser = DraftBrowser()
+        agent = TextAgent(browser, Model())
+        stale = asyncio.create_task(agent.handle("old"))
+        await started.wait()
+        self.assertIn("Miller", await agent.handle("current"))
+        release.set()
+        self.assertEqual(await stale, "")
+        self.assertEqual(browser.contact.last_name, "Miller")
+
+    async def test_inflight_fill_settles_before_correction_reads_browser(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class SlowBrowser(DraftBrowser):
+            async def update_draft(self, *, check_current=None, **fields):
+                if fields.get("last_name") == "Smith":
+                    started.set()
+                    await release.wait()
+                return await super().update_draft(**fields)
+
+        browser = SlowBrowser()
+        agent = TextAgent(browser, ScriptedModel(
+            Turn("update", {"last_name": "Smith"}), Turn("update", {"last_name": "Miller"})
+        ))
+        stale = asyncio.create_task(agent.handle("initial value"))
+        await started.wait()
+        correction = asyncio.create_task(agent.handle("correction"))
+        await asyncio.sleep(0)
+        self.assertFalse(correction.done())
+        release.set()
+        self.assertEqual(await stale, "")
+        self.assertIn("Miller", await correction)
+        self.assertEqual(agent.observed.last_name, "Miller")
+
+    async def test_a_superseded_correction_disarms_old_readback(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Smith"})))
+        await agent.handle("initial value")
+        correction = agent.begin_turn()
+        current = agent.begin_turn()
+        self.assertEqual(await agent.handle("correction", revision=correction), "")
+        self.assertIn("confirm", await agent.handle("save it", revision=current))
+        self.assertEqual(browser.saves, [])
+
+    async def test_interrupt_before_dispatch_discards_save(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class SlowBrowser(DraftBrowser):
+            async def save_confirmed(self, confirmed, *, check_current=None):
+                started.set()
+                await release.wait()
+                check_current()
+                return await super().save_confirmed(confirmed)
+
+        browser = SlowBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("initial value")
+        saving = asyncio.create_task(agent.handle("save it"))
+        await started.wait()
+        stopping = asyncio.create_task(agent.handle("stop"))
+        await asyncio.sleep(0)
+        release.set()
+        self.assertEqual(await saving, "")
+        self.assertIn("cancelled", await stopping)
+        self.assertEqual(browser.saves, [])
+
+    async def test_interrupt_after_dispatch_reports_verified_record_once(self):
+        dispatched, release = asyncio.Event(), asyncio.Event()
+
+        class SlowBrowser(DraftBrowser):
+            async def save_confirmed(self, confirmed, *, check_current=None):
+                check_current()
+                result = await super().save_confirmed(confirmed)
+                dispatched.set()
+                await release.wait()
+                return result
+
+        browser = SlowBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("initial value")
+        saving = asyncio.create_task(agent.handle("save it"))
+        await dispatched.wait()
+        stopping = asyncio.create_task(agent.handle("stop"))
+        await asyncio.sleep(0)
+        release.set()
+        self.assertIn("Verified Miller", await saving)
+        self.assertIn("Verified Miller", await stopping)
+        self.assertEqual(len(browser.saves), 1)

@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
@@ -145,6 +145,111 @@ async def speak(text: str) -> None:
         raise
 
 
+class VoiceSession:
+    def __init__(
+        self, agent: TextAgent, transcriber: Model,
+        speaker: Callable[[str], Awaitable[None]] = speak,
+    ):
+        self.agent = agent
+        self.transcriber = transcriber
+        self.speaker = speaker
+        self.transcription_lock = asyncio.Lock()
+        self.playback: asyncio.Task[None] | None = None
+        self.finished = asyncio.Event()
+
+    def speech_started(self) -> int:
+        playing = self.playback is not None and not self.playback.done()
+        revision = self.agent.begin_turn(interrupted_playback=playing)
+        if playing:
+            self.playback.cancel()
+            print("Playback interrupted.", flush=True)
+        return revision
+
+    async def respond(self, revision: int, turn: Utterance) -> None:
+        if turn.too_long:
+            self.agent.abandon_turn(revision)
+            await self._play(revision, "That turn was too long. Please try a shorter sentence.")
+            return
+        async with self.transcription_lock:
+            if revision != self.agent.revision:
+                return
+            print("Transcribing…", flush=True)
+            text = await asyncio.to_thread(transcribe, self.transcriber, turn.pcm)
+        if revision != self.agent.revision:
+            return
+        if not text:
+            self.agent.abandon_turn(revision)
+            print("No words recognized. Try again.", flush=True)
+            return
+        if text.lower().rstrip(".!") == "end session":
+            self.finished.set()
+            return
+        transcript_at = perf_counter()
+        print(f"You: {text}\nThinking…", flush=True)
+        reply = await self.agent.handle(text, revision=revision)
+        if reply and revision == self.agent.revision:
+            print(
+                f"Last detected speech to transcript {transcript_at - turn.last_speech_at:.2f}s, "
+                f"workflow {perf_counter() - transcript_at:.2f}s",
+                flush=True,
+            )
+            await self._play(revision, reply)
+        elif reply and reply == self.agent.save_result:
+            # Report an already-dispatched save without talking over the interruption.
+            print(f"Agent: {reply}", flush=True)
+
+    async def _play(self, revision: int, reply: str) -> None:
+        if revision != self.agent.revision:
+            return
+        print(f"Agent: {reply}\nSpeaking…", flush=True)
+        playback = asyncio.create_task(self.speaker(reply))
+        self.playback = playback
+        try:
+            await playback
+        except asyncio.CancelledError:
+            if revision == self.agent.revision:
+                raise
+        finally:
+            if self.playback is playback:
+                self.playback = None
+
+    async def run(self, device: int | None) -> None:
+        tasks: set[asyncio.Task[None]] = set()
+
+        def turn_done(task: asyncio.Task[None]) -> None:
+            tasks.discard(task)
+            if not task.cancelled() and task.exception():
+                print(f"Voice turn failed: {task.exception()}", flush=True)
+
+        async def capture() -> None:
+            async with aclosing(microphone(self.speech_started, device)) as stream:
+                async for revision, turn in stream:
+                    task = asyncio.create_task(self.respond(revision, turn))
+                    tasks.add(task)
+                    task.add_done_callback(turn_done)
+
+        print("Listening continuously. Use headphones for interruptions.", flush=True)
+        capture_task = asyncio.create_task(capture())
+        exit_task = asyncio.create_task(self.finished.wait())
+        try:
+            await asyncio.wait((capture_task, exit_task), return_when=asyncio.FIRST_COMPLETED)
+            if capture_task.done():
+                await capture_task
+        finally:
+            self.speech_started()
+            capture_task.cancel()
+            exit_task.cancel()
+            await asyncio.gather(capture_task, exit_task, return_exceptions=True)
+            # Let a browser action already handed off to Playwright settle.
+            async with self.agent.browser_lock:
+                if self.agent.save_result:
+                    print(self.agent.save_result, flush=True)
+            remaining = tuple(tasks)
+            for task in remaining:
+                task.cancel()
+            await asyncio.gather(*remaining, return_exceptions=True)
+
+
 async def run(model: str, device: int | None) -> None:
     print("Loading local speech recognition. Use fictional details. Press Ctrl+C to end.", flush=True)
     transcriber = await asyncio.to_thread(load_transcriber)
@@ -154,30 +259,7 @@ async def run(model: str, device: int | None) -> None:
             page = await browser.new_page()
             page.set_default_timeout(10_000)
             agent = TextAgent(ContactBrowser(page), LocalModel(model))
-            while True:
-                print("Listening…", flush=True)
-                async with aclosing(microphone(lambda: 0, device)) as stream:
-                    _, turn = await anext(stream)
-                if turn.too_long:
-                    continue
-                text = await asyncio.to_thread(transcribe, transcriber, turn.pcm)
-                if not text:
-                    continue
-                if text.lower().rstrip(".!") == "end session":
-                    break
-                transcript_at = perf_counter()
-                print(f"You: {text}", flush=True)
-                reply = await agent.handle(text)
-                reply_at = perf_counter()
-                print(f"Agent: {reply}", flush=True)
-                await speak(reply)
-                print(
-                    f"Speech end to transcript {transcript_at - turn.last_speech_at:.2f}s, "
-                    f"workflow {reply_at - transcript_at:.2f}s, "
-                    f"speech end to reply ready {reply_at - turn.last_speech_at:.2f}s, "
-                    f"playback {perf_counter() - reply_at:.2f}s",
-                    flush=True,
-                )
+            await VoiceSession(agent, transcriber).run(device)
         finally:
             await browser.close()
 

@@ -57,3 +57,11 @@ Ten unit tests passed, including the voice turn detector's pre-roll, end silence
 On an Apple M3 Pro with Python 3.13, the physical speaker-to-microphone run captured the create request, name, correction, and optional-email question and played their responses. Last detected speech to transcript was 0.80–0.81 seconds for the four accepted turns. Workflow time ranged from 8.52 to 43.26 seconds. Reply playback took 2.82–11.71 seconds. An earlier run transcribed “Tamsin” as “Tamsen,” which appeared in the draft readback. The final acoustic confirmation yielded an empty transcript, so that run stopped before any save. The test input was synthesized and played through the speaker. Human microphone acceptance remains pending.
 
 A separate integration run decoded synthesized PCM through the same VAD and Whisper code, passed each transcript through the actual Ollama and headed Chrome workflow, and played the replies with macOS speech. The recorded “Save it” confirmed the current readback. Playwright reopened `7475a14af096168cf` and verified Alice Miller with blank email. Whisper processing after turn detection was 0.05–0.07 seconds on these fixtures, and the verified Save took 3.33 seconds. This run validates the audio-to-CRM pipeline independently of physical microphone reliability.
+
+## Milestone 4 interruption results
+
+All 16 unit tests passed. The new tests cover late model results, an in-flight fill followed by a correction, invalidation of a readback across overlapping turns, playback cancellation during readback, and both sides of Save dispatch. The post-dispatch test verified that one save was reported even when the next turn requested a stop.
+
+Headed Chrome against the public demo blocked Save when the revision guard rejected the turn and when the form changed after initial validation. Both cases remained on the create form with zero dispatched saves. A separate headed run through the changed dispatcher saved and reopened fictional contact `37fb386fb309802af`, verifying its corrected name and email.
+
+The actual macOS speech process exited 2 ms after cancellation was requested in one isolated run. That timing starts at software cancellation and excludes speech detection and audio buffering. Live human barge-in with headphones remains pending. The app currently relies on headphones for playback isolation.

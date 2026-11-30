@@ -41,6 +41,6 @@ The voice setup was tested on Apple silicon with Python 3.13. Start Ollama with 
 .venv/bin/python voice_agent.py
 ```
 
-Wait for **Listening…**, then speak one instruction at a time. The microphone listens between replies. Say “end session” or press Ctrl+C to close the demo.
+Use headphones and wait for **Listening continuously**, then speak one instruction at a time. Pause briefly to end the turn. Check the printed transcript and CRM form, then say “save it” when the readback is correct. Say “end session” while listening or press Ctrl+C to close the demo. You can interrupt while the agent speaks. If you interrupt a readback, review the draft again before confirming. Speakers can feed the agent’s own voice back into the microphone, so headphones are needed for the current interruption mode.
 
-Run `.venv/bin/python voice_agent.py --list-devices` to list microphone choices.
+If the default input is unavailable, run `.venv/bin/python voice_agent.py --list-devices` and pass the microphone number with `--device`. The separate text CLI remains available.

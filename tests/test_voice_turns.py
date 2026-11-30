@@ -46,3 +46,33 @@ class VoiceTurnTests(unittest.TestCase):
         model = Mock()
         model.transcribe.return_value = [SimpleNamespace(text=" [BLANK_AUDIO]")]
         self.assertEqual(transcribe(model, self.silence), "")
+
+
+@unittest.skipIf(TurnDetector is None, "Install requirements-voice.txt to test playback.")
+class VoiceInterruptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_speech_start_cancels_playback_and_disarms_readback(self):
+        import asyncio
+        from test_text_agent import DraftBrowser, ScriptedModel
+        from text_agent import TextAgent, Turn
+        from voice_agent import VoiceSession
+
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def speaker(text):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        voice = VoiceSession(agent, Mock(), speaker)
+        confirmation = await agent.handle("new contact")
+        playback = asyncio.create_task(voice._play(agent.revision, confirmation))
+        await started.wait()
+        revision = voice.speech_started()
+        await asyncio.wait_for(stopped.wait(), 1)
+        await playback
+        self.assertIn("confirm", await agent.handle("save it", revision=revision))
+        self.assertEqual(browser.saves, [])

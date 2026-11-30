@@ -38,4 +38,12 @@ A CLI exercises the same workflow service that the local voice interface can reu
 
 The macOS voice entry point captures 16 kHz mono microphone PCM with PortAudio. WebRTC VAD groups 30 ms frames into utterances using a short pre-roll and a silence threshold. The audio stays in memory and Whisper base.en transcribes a complete turn locally. The transcript enters the same workflow used by the text CLI and macOS `say` speaks the resulting reply. Record links stay in the terminal. The voice entry point reports end-of-speech to transcript, workflow time, time to reply readiness, and playback duration.
 
-Milestone 3 used half-duplex audio. The turn detector discards clipped utterances instead of passing a partial command to the workflow. The microphone listens between replies.
+Milestone 3 used half-duplex audio. The turn detector discards clipped utterances instead of passing a partial command to the workflow. The current continuous capture path is described below.
+
+## Milestone 4 implementation
+
+The microphone remains open while the agent transcribes, thinks, and speaks. Detected speech onset advances the turn revision and cancels the active macOS speech process. Interrupting an audible readback invalidates its pending approval. A new turn also invalidates approval that an earlier, still-unresolved turn inherited. Invalid and clipped transcripts clear approval. Use headphones to prevent acoustic feedback. This version does not implement acoustic echo cancellation.
+
+The model runs outside the browser lock. Late model results are ignored and earlier local inference may run to completion. Browser actions serialize per session. Before each subsequent navigation click or field fill, the adapter checks that the turn remains current. An in-flight action can settle and the next turn reads the DOM again before routing or applying a correction.
+
+A Save consumes approval before validation. Python checks the turn again right before handing a single guarded operation to Playwright. Within that operation, the demo origin, create route, visible enabled Save button, and exact input values are checked synchronously with dispatch of the button click. This prevents a DOM edit between validation and dispatch. Once Python hands the operation to Playwright, an interruption may arrive too late to prevent the click. Verification continues and the observed result is reported. A dispatch or verification timeout leaves the attempt unresolved and prevents retries.
