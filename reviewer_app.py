@@ -1,24 +1,35 @@
-"""Loopback-only reviewer interface for the local EspoCRM agent."""
+"""Reviewer interface for the local EspoCRM agent."""
 
 import asyncio
+import base64
+import hmac
 import json
-from collections.abc import AsyncIterator
+import os
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from time import perf_counter
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Browser, Error, Page, async_playwright
-from sounddevice import PortAudioError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from browser_audio import render_speech
 from crm_browser import DEMO_URL, ContactBrowser
 from text_agent import LocalModel, TextAgent
-from voice_agent import VoiceSession, load_transcriber, speak
+from voice_agent import FRAME_SAMPLES, TurnDetector, VoiceSession, load_transcriber
 
 ASSETS = Path(__file__).with_name("reviewer")
+PUBLIC_ORIGIN = os.environ.get("REVIEWER_ORIGIN", "").rstrip("/")
+ACCESS_CODE = os.environ.get("REVIEWER_ACCESS_CODE", "")
+if bool(PUBLIC_ORIGIN) != bool(ACCESS_CODE) or (
+    PUBLIC_ORIGIN and (not PUBLIC_ORIGIN.startswith("https://") or len(ACCESS_CODE) < 24)
+):
+    raise RuntimeError("Remote review requires an HTTPS origin and a random access code.")
 
 
 @asynccontextmanager
@@ -38,10 +49,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+hosts = ["127.0.0.1", "localhost"]
+if PUBLIC_ORIGIN:
+    hosts.append(urlsplit(PUBLIC_ORIGIN).hostname)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 app.mount("/assets", StaticFiles(directory=ASSETS), name="assets")
 session_lock = asyncio.Lock()
-Event = dict[str, str]
+Event = dict[str, str | int]
 
 
 @app.get("/")
@@ -94,26 +108,73 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
             on_browser_action=lambda message: notify("executing", message),
         )
         voice: VoiceSession | None = None
+        playback_acks: dict[int, asyncio.Future[bool]] = {}
+        audio_id = 0
         ongoing: set[asyncio.Task[None]] = set()
         try:
             await page.goto(DEMO_URL, wait_until="domcontentloaded", timeout=12_000)
             if with_voice:
                 notify("starting", "Loading local speech recognition")
             transcriber = await asyncio.to_thread(load_transcriber) if with_voice else None
-            voice = VoiceSession(agent, transcriber, speak if with_voice else None, notify)
+            detector = TurnDetector()
+            revision = 0
+
+            async def speak_in_browser(text: str) -> None:
+                nonlocal audio_id
+                owner_revision = agent.revision
+                audio_id += 1
+                reply_id = audio_id
+                acknowledged = asyncio.get_running_loop().create_future()
+                playback_acks[reply_id] = acknowledged
+                played = False
+                try:
+                    audio = await render_speech(text)
+                    outbox.put_nowait({
+                        "kind": "audio", "id": reply_id, "data": base64.b64encode(audio).decode("ascii"),
+                    })
+                    played = await asyncio.wait_for(acknowledged, timeout=25)
+                finally:
+                    playback_acks.pop(reply_id, None)
+                    if not played:
+                        agent.abandon_turn(owner_revision)
+                        if not closing:
+                            outbox.put_nowait({"kind": "stop_audio", "id": reply_id})
+
+            voice = VoiceSession(agent, transcriber, speak_in_browser if with_voice else None, notify)
 
             def turn_done(task: asyncio.Task[None]) -> None:
                 ongoing.discard(task)
                 if not task.cancelled() and task.exception():
-                    notify("error", "The text turn stopped before it could finish.")
+                    notify("error", "The turn stopped before it could finish.")
+
+            def start_turn(coro: Coroutine[Any, Any, None]) -> None:
+                task = asyncio.create_task(coro)
+                ongoing.add(task)
+                task.add_done_callback(turn_done)
 
             async def receive() -> None:
+                nonlocal detector, revision
                 while True:
-                    raw = await socket.receive_text()
+                    message = await socket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        raise WebSocketDisconnect(message.get("code", 1000))
+                    frame = message.get("bytes")
+                    if frame is not None:
+                        if not with_voice or len(frame) != FRAME_SAMPLES * 2:
+                            continue
+                        was_active = bool(detector.frames)
+                        turn = detector.feed(frame, perf_counter())
+                        if not was_active and detector.frames:
+                            revision = voice.speech_started()
+                        if turn is not None:
+                            detector = TurnDetector()
+                            start_turn(voice.respond(revision, turn))
+                        continue
+                    raw = message.get("text", "")
                     if len(raw) > 4_000:
                         continue
                     try:
-                        command: Any = json.loads(raw)
+                        command = json.loads(raw)
                     except ValueError:
                         continue
                     if not isinstance(command, dict):
@@ -121,20 +182,18 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
                     kind = command.get("kind")
                     if kind == "end":
                         return
+                    if kind == "audio_done" and type(command.get("id")) is int:
+                        ack = playback_acks.get(command["id"])
+                        if ack is not None and not ack.done():
+                            ack.set_result(command.get("played") is True)
+                        continue
                     text = command.get("text")
                     if kind == "text" and isinstance(text, str) and 0 < len(text.strip()) <= 1000:
-                        revision = voice.speech_started()
-                        task = asyncio.create_task(voice.respond_text(revision, text.strip()))
-                        ongoing.add(task)
-                        task.add_done_callback(turn_done)
+                        start_turn(voice.respond_text(voice.speech_started(), text.strip()))
 
-            incoming = asyncio.create_task(receive())
-            workers = {incoming}
-            if with_voice:
-                workers.add(asyncio.create_task(voice.run(None)))
+            workers = {asyncio.create_task(receive()), asyncio.create_task(voice.finished.wait())}
             ongoing.update(workers)
-            if not with_voice:
-                notify("listening", "Ready for text")
+            notify("listening", "Listening" if with_voice else "Ready for text")
             done, _ = await asyncio.wait(workers, return_when=asyncio.FIRST_COMPLETED)
             for worker in done:
                 await worker
@@ -169,8 +228,8 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
 
 @app.websocket("/session")
 async def reviewer_session(socket: WebSocket) -> None:
-    # The app is served on loopback. Reject other sites connecting to its control socket.
-    if socket.headers.get("origin") != f"http://{socket.headers.get('host')}":
+    origin = PUBLIC_ORIGIN or f"http://{socket.headers.get('host')}"
+    if socket.headers.get("origin") != origin:
         await socket.close(code=1008)
         return
     mode = socket.query_params.get("mode")
@@ -178,6 +237,19 @@ async def reviewer_session(socket: WebSocket) -> None:
         await socket.close(code=1008)
         return
     await socket.accept()
+    if ACCESS_CODE:
+        try:
+            message = await asyncio.wait_for(socket.receive(), timeout=5)
+        except TimeoutError:
+            await socket.close(code=1008)
+            return
+        if message["type"] == "websocket.disconnect":
+            return
+        supplied = message.get("text")
+        if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), ACCESS_CODE.encode()):
+            await socket.send_json({"kind": "error", "text": "Open the complete reviewer link."})
+            await socket.close(code=1008)
+            return
     if session_lock.locked():
         await socket.send_json({"kind": "error", "text": "A session is already open in another tab."})
         await socket.close()
@@ -187,7 +259,7 @@ async def reviewer_session(socket: WebSocket) -> None:
             await run_session(socket, socket.app.state.browser, with_voice=mode == "voice")
         except WebSocketDisconnect:
             pass
-        except (Error, OSError, RuntimeError, PortAudioError) as exc:
+        except (Error, OSError, RuntimeError) as exc:
             message = str(exc).splitlines()[0] or "Unexpected local error"
             with suppress(WebSocketDisconnect, RuntimeError):
                 await socket.send_json({"kind": "error", "text": f"Session stopped · {message}"})
