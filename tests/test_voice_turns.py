@@ -46,6 +46,10 @@ class VoiceTurnTests(unittest.TestCase):
         model = Mock()
         model.transcribe.return_value = [SimpleNamespace(text=" [BLANK_AUDIO]")]
         self.assertEqual(transcribe(model, self.silence), "")
+        model.transcribe.return_value = [
+            SimpleNamespace(text="(upbeat music) (keyboard clicking)")
+        ]
+        self.assertEqual(transcribe(model, self.silence), "")
 
 
 @unittest.skipIf(TurnDetector is None, "Install requirements-voice.txt to test playback.")

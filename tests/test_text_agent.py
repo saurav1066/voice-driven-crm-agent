@@ -93,6 +93,15 @@ class TextAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("draft changed", await agent.handle("save it"))
         self.assertEqual(browser.saves, [])
 
+    async def test_explicit_email_updates_and_requires_a_fresh_confirmation(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Smith"})))
+        await agent.handle("John Smith")
+        reply = await agent.handle("The email is john.smith@example.com.")
+        self.assertIn("john.smith@example.com", reply)
+        self.assertEqual(agent.pending.email, "john.smith@example.com")
+        self.assertEqual(browser.saves, [])
+
     async def test_restart_recovers_from_missing_form(self):
         class LostForm(DraftBrowser):
             available = True

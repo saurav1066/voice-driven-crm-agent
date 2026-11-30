@@ -125,7 +125,11 @@ def transcribe(model: Model, pcm: bytes) -> str:
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32_768
     segments = model.transcribe(samples, language="en", no_context=True)
     text = " ".join(segment.text.strip() for segment in segments)
-    return re.sub(r"\[[^\]]*\]", " ", text).strip()
+    text = re.sub(
+        r"\[[^\]]*\]|\([^()]*(?:music|clicking|typing|laughter|applause|noise|silence|inaudible)[^()]*\)",
+        " ", text, flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", text).strip()
 
 
 async def speak(text: str) -> None:
