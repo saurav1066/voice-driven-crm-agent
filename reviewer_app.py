@@ -23,7 +23,8 @@ ASSETS = Path(__file__).with_name("reviewer")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    async with async_playwright() as playwright:
+    playwright = await async_playwright().start()
+    try:
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         app.state.browser = browser
         try:
@@ -31,6 +32,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         finally:
             with suppress(TimeoutError):
                 await asyncio.wait_for(browser.close(), timeout=3)
+    finally:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(playwright.stop(), timeout=3)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

@@ -70,6 +70,6 @@ The actual macOS speech process exited 2 ms after cancellation was requested in 
 
 All 16 existing unit tests passed. The JavaScript parsed and the installed Python dependencies passed their consistency check.
 
-A Chrome integration run opened the localhost page, received live 1200-pixel frames from the controlled Chrome session, entered a fictional contact through the text composer, and verified the saved contact in EspoCRM. The final preview showed the actual contact detail and matching fields alongside the transcript and record link. A cross-origin WebSocket was rejected and a second tab could not receive the first tab's frames. A separate lifecycle run ended a text session, started a fresh voice session with the Mac's physical microphone, and ended capture from the page.
+A Chrome integration run opened the localhost page, received live 1200-pixel frames from the controlled Chrome session, entered a fictional contact through the text composer, and verified the saved contact in EspoCRM. The final preview showed the actual contact detail and matching fields alongside the transcript and record link. A cross-origin WebSocket was rejected and a second tab could not receive the first tab's frames. After moving Chrome ownership to the local server, one run saved and verified record `b9358c2c8bcc5c485`, ended the text session, opened a fresh voice session with the Mac's physical microphone and an empty transcript, and ended capture from the page.
 
 Human spoken interaction and acoustic barge-in through the reviewer page remain pending.
