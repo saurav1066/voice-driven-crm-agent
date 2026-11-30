@@ -126,9 +126,13 @@ class Stage(Enum):
 
 
 class TextAgent:
-    def __init__(self, browser: ContactBrowser, model: LocalModel):
+    def __init__(
+        self, browser: ContactBrowser, model: LocalModel,
+        on_browser_action: Callable[[str], None] | None = None,
+    ):
         self.browser = browser
         self.model = model
+        self.on_browser_action = on_browser_action
         self.stage = Stage.IDLE
         self.observed: Contact | None = None
         self.pending: Contact | None = None
@@ -192,6 +196,7 @@ class TextAgent:
             return await self._review(check_current)
         confirmed = self.pending
         self._clear_confirmation()
+        self._browser_action("Saving and verifying the contact")
         saved = await self.browser.save_confirmed(confirmed, check_current=check_current)
         self.stage = Stage.COMPLETED
         name = self._name(saved.observed)
@@ -212,10 +217,12 @@ class TextAgent:
         self._clear_confirmation()
         if turn.operation in {"open", "update"}:
             if self.stage == Stage.IDLE:
+                self._browser_action("Opening the contact form")
                 await self.browser.open_draft(check_current=check_current)
                 self.stage = Stage.DRAFT
                 check_current()
             if turn.operation == "update":
+                self._browser_action("Updating the contact form")
                 self.observed = await self.browser.update_draft(
                     **turn.fields, check_current=check_current,
                 )
@@ -228,6 +235,10 @@ class TextAgent:
         if turn.operation == "unsupported":
             return "I can create a contact. Tell me the new contact's details to continue."
         return "I need a little more detail. Tell me which contact field to fill or correct."
+
+    def _browser_action(self, message: str) -> None:
+        if self.on_browser_action is not None:
+            self.on_browser_action(message)
 
     def _clear_confirmation(self) -> None:
         self.pending = None
