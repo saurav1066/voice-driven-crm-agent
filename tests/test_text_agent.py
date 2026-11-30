@@ -1,0 +1,119 @@
+import json
+import unittest
+from dataclasses import replace
+from io import BytesIO
+from unittest.mock import Mock
+
+from crm_browser import Contact, ContactError, SavedContact, SaveUnresolved
+from text_agent import LocalModel, Stage, TextAgent, Turn
+
+
+class DraftBrowser:
+    def __init__(self):
+        self.contact = Contact("", "", "")
+        self.saves = []
+        self.save_error = None
+
+    async def open_draft(self, *, check_current=None):
+        pass
+
+    async def update_draft(self, *, check_current=None, **fields):
+        self.contact = replace(self.contact, **fields)
+        return self.contact
+
+    async def read_draft(self):
+        return self.contact
+
+    async def validate_draft(self):
+        if not self.contact.last_name:
+            raise ContactError("Enter a last name before saving.")
+        return self.contact
+
+    async def save_confirmed(self, confirmed, *, check_current=None):
+        if self.contact != confirmed:
+            raise ContactError("The draft changed.")
+        self.saves.append(confirmed)
+        if self.save_error:
+            raise self.save_error
+        return SavedContact("example", "https://example.com/record", confirmed)
+
+
+class ScriptedModel:
+    def __init__(self, *turns):
+        self.turns = iter(turns)
+
+    async def route(self, text, observed):
+        return next(self.turns)
+
+
+class TextAgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_out_of_order_correction_question_and_confirm(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(
+            Turn("update", {"email": "sarah@example.com"}),
+            Turn("update", {"first_name": "Sarah", "last_name": "Smith"}),
+            Turn("update", {"last_name": "Miller"}),
+            Turn("question", {}),
+        ))
+        self.assertIn("last name", await agent.handle("email first"))
+        self.assertIn("Sarah Smith", await agent.handle("name"))
+        self.assertIn("Sarah Miller", await agent.handle("correction"))
+        self.assertIn("email can be left blank", await agent.handle("question"))
+        self.assertEqual(browser.saves, [])
+        self.assertIn("Verified Sarah Miller", await agent.handle("save it"))
+        await agent.handle("save it")
+        self.assertEqual(browser.saves, [Contact("Sarah", "Miller", "sarah@example.com")])
+
+    async def test_cancel_requires_new_confirmation(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("last name")
+        await agent.handle("don't save yet")
+        self.assertIn("confirm", await agent.handle("save it"))
+        self.assertEqual(browser.saves, [])
+
+    async def test_model_cannot_dispatch_save(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(
+            Turn("update", {"last_name": "Miller"}), Turn("review", {})
+        ))
+        await agent.handle("last name")
+        await agent.handle("go ahead if you think it's ready")
+        self.assertEqual(browser.saves, [])
+
+    async def test_changed_browser_snapshot_blocks_save(self):
+        browser = DraftBrowser()
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("last name")
+        browser.contact = Contact("", "Manual change", "")
+        self.assertIn("draft changed", await agent.handle("save it"))
+        self.assertEqual(browser.saves, [])
+
+    async def test_unresolved_save_blocks_followup_submission(self):
+        browser = DraftBrowser()
+        browser.save_error = SaveUnresolved("Save could not be verified.")
+        agent = TextAgent(browser, ScriptedModel(Turn("update", {"last_name": "Miller"})))
+        await agent.handle("last name")
+        self.assertIn("could not be verified", await agent.handle("save it"))
+        self.assertEqual(agent.stage, Stage.UNRESOLVED)
+        await agent.handle("save it")
+        self.assertEqual(len(browser.saves), 1)
+
+
+class LocalModelTests(unittest.TestCase):
+    def test_tool_arguments_are_checked_before_routing(self):
+        model = LocalModel("example")
+        model.opener = Mock()
+        for arguments, expected in (
+            ({"operation": "update", "last_name": "Miller"}, Turn("update", {"last_name": "Miller"})),
+            ({"operation": "update", "last_name": 123}, Turn("clarify", {})),
+            ({"operation": "save"}, Turn("clarify", {})),
+            ({"operation": "update", "url": "https://example.com"}, Turn("clarify", {})),
+            ({"operation": "open", "last_name": "Miller"}, Turn("clarify", {})),
+        ):
+            with self.subTest(arguments=arguments):
+                payload = {"message": {"tool_calls": [{
+                    "function": {"name": "contact_turn", "arguments": arguments}
+                }]}}
+                model.opener.open.return_value = BytesIO(json.dumps(payload).encode())
+                self.assertEqual(model._route("test text", None), expected)

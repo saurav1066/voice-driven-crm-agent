@@ -27,3 +27,9 @@ Use fresh browser contexts, idle expiry, a small concurrency limit, and redacted
 ## Account-free demo path
 
 The browser milestone requires only local Python and Chrome plus access to EspoCRM. The account-free plan evaluates a local LLM in Milestone 2, then local speech recognition, voice activity detection, and synthesis in Milestone 3. Keep the same typed browser operations, turn invalidation, and save authorization. Run the reviewer UI on localhost for a screen-shared demo or reviewer setup. Cloud Realtime and hosted deployment remain options if access and budget are approved.
+
+## Milestone 2 implementation
+
+The text prototype uses Ollama and Qwen3 4B over loopback. Each user turn returns one native function call that classifies the request and optionally carries a contact patch. The model gets the latest browser draft for context. Python validates the operation and fields, applies the patch, and produces the response from form observations. There is no model-callable Save. A short explicit confirmation phrase must match a pending readback, and Playwright compares that snapshot with the current form again before clicking.
+
+A CLI exercises the same workflow service that the local voice interface can reuse. A web service is deferred until the voice or reviewer interface needs it. Form answers are limited to verified contact-creation facts.

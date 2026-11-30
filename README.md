@@ -18,3 +18,16 @@ Watch Chrome open the Contacts form. The script checks validation for a missing 
 - [Architecture and decisions](docs/ARCHITECTURE.md)
 - [Implementation milestones](docs/IMPLEMENTATION_PLAN.md)
 - [Acceptance tests and discovery results](docs/TEST_PLAN.md)
+
+## Run the local text agent
+
+With Ollama installed and running, download the Qwen model once. The model download is about 2.5 GB. Inference runs on your machine and requires no provider account. [Qwen3 model](https://ollama.com/library/qwen3:4b)
+
+```sh
+ollama pull qwen3:4b
+.venv/bin/python text_agent.py
+```
+
+Try “Help me create a contact,” then give an email and a fictional name. Correct the surname, ask whether email is optional, and check the latest readback. Type `save it` to confirm or `don't save yet` to withdraw approval. The verified record remains in Chrome until you type `/exit`. Start a fresh session for another contact.
+
+Run the workflow unit tests with `.venv/bin/python -m unittest discover -s tests -v`.

@@ -41,3 +41,11 @@ Ran locally with Python 3.13, Playwright 1.58.0, and installed Google Chrome aga
 | Reconcile a verification failure | An earlier run submitted successfully but its verifier timed out while returning from Edit. A separate read-only Contacts list check reopened record `dbb734635dc3f834a` and found the expected name and email. The final implementation verifies the detail fields directly and reloads the record without entering Edit. |
 
 The browser portions above were exercised. Text and voice acceptance, deployment, and injected save failures remain pending.
+
+## Milestone 2 text results
+
+Six unit tests passed with a scripted model and browser. They cover typed tool arguments, out-of-order details and corrections, cancellation, non-authorizing model output, a changed browser snapshot, and blocking a second submission after an unresolved Save.
+
+The live integration used Ollama Qwen3 4B and headed Chrome. It rejected a request to delete an existing contact, opened a draft, accepted email first, asked for a last name, entered Sarah Smith, updated the surname to Miller-0a1116aa, and answered the optional-email question. Cancellation withheld Save, and a new readback required explicit approval. After “save it,” Playwright reloaded record `2c9a7694ebb202c83` and verified the corrected name and email. The integration asserted the expected draft before authorizing the one fictional submission.
+
+The seven model-routed turns took 9.86–15.11 seconds end to end on this machine. Cancellation used a deterministic path and returned immediately at the timing resolution used. Local model latency is a priority for the voice milestone. Microphone, synthesis, and barge-in tests remain pending.
