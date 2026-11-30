@@ -17,6 +17,8 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Select **Start voice** and 
 
 ## Try a contact
 
+The agent supports first name, last name, and email. Only the last name is required.
+
 1. Say “Help me create a contact.” Watch the CRM open the contact form.
 2. Say “Her name is Avery Smith.” While the agent reads it back, say “Actually, change her last name to Miller.” Check the transcript and the form.
 3. Ask “Can I leave the email blank?” You can also say “Don't save yet” to withdraw the pending approval.
