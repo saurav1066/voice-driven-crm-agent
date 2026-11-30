@@ -1,0 +1,29 @@
+# Architecture and decisions
+
+## Runtime
+
+Use Python, async Playwright, FastAPI, Pydantic, and a thin browser JavaScript client. Begin with one headed Playwright flow and a simple CLI entry point. Keep the text milestone on the CLI and add a single web service when the interface needs it. Keep workflow state in memory per session and use an independent browser context per session. Keep dependencies and the Chromium build pinned when introduced.
+
+The browser adapter exposes typed operations to open a draft, apply a patch, inspect the form, and save with verification. The orchestration layer owns draft revisions, turn IDs, pending confirmation, and save outcomes. Model function calls can request workflow actions. The backend decides whether an action is authorized. Separate intended values from observed DOM values. Return field observations and concise error codes to the model and keep raw DOM content out of tool results.
+
+Use the same workflow service for text and voice. Start text with native function calling. If using hosted voice, use OpenAI Realtime over browser WebRTC and a backend sideband connection. Keep the standard API key on the server. The frontend owns display and audio. The sideband is the sole owner of tool execution and response orchestration. Validate event ordering, VAD configuration, tool ownership, and actual model availability in the voice milestone before pinning a model. [WebRTC documentation](https://developers.openai.com/api/docs/guides/voice-webrtc) · [Realtime server controls](https://developers.openai.com/api/docs/guides/voice-server-controls?api=realtime&site_locale=en)
+
+TypeScript end to end would help share types across a substantial frontend. Here, Python already covers the workflow and Playwright, and a thin JavaScript client handles the browser APIs. A transcription, text model, and speech pipeline offers more explicit transcript control but adds streaming and playback work. Revisit it if the direct Realtime integration cannot reliably support the required turn and interruption semantics.
+
+## Interruption and save
+
+Use WebRTC VAD for barge-in. Pause new mutations as soon as the backend observes speech start. Advance the session's turn ID and discard stale queued work. Use the same invalidation path for text input and stop. Track response and tool-call IDs so repeated events cannot issue a second action. Serialize browser operations while allowing speech events to invalidate pending actions independently. Re-read the form after an interrupted fill settles.
+
+Bind the readback to a normalized DOM snapshot and draft revision. Require an explicit affirmative turn tied to that readback, or the confirmation button. A conservative backend check can recognize short affirmative phrases. Ambiguous phrases or a correction combined with approval require a fresh readback. Immediately before dispatch, re-read and compare the DOM, confirm the expected route, and check the turn ID, revision, and confirmation. A change in any of these prevents dispatch.
+
+Treat dispatch as the point after which cancellation cannot be promised. An interruption received during save verification still allows verification to finish. Mark a timeout after dispatch as unresolved, inspect the detail view, and use Contacts search only when needed. A name match alone is insufficient if identity is ambiguous. Keep repeated Save requests disabled while the prior outcome is unresolved. [Realtime conversation events](https://developers.openai.com/api/docs/guides/realtime-conversations)
+
+## Visibility and hosting
+
+Keep a headed browser for local development and interview fallback. For reviewer access, use one HTTPS Docker service with a private link and a read-only CRM pane. Stream bounded-rate screenshot frames from the same Playwright page over an authenticated session-specific WebSocket. Refresh after actions and leave the verified detail view visible. A direct iframe is blocked by the demo's observed framing headers. Interactive remote browser input would add deployment complexity and manual-edit races. Add it only if reviewer requirements call for it.
+
+Use fresh browser contexts, idle expiry, a small concurrency limit, and redacted diagnostics with timings and outcome codes. Keep the transcript and frame stream scoped to the session. Before choosing a host, test login from its region, Chromium memory, frame responsiveness, and microphone permission from the deployed HTTPS origin. Render is a candidate. Budget $10–$30 for a month of small hosted compute and $10–$30 for API development and rehearsal pending measurements and approval. [Playwright screenshots](https://playwright.dev/python/docs/screenshots) · [Browser contexts](https://playwright.dev/python/docs/browser-contexts) · [Render WebSockets](https://render.com/docs/websocket)
+
+## Account-free demo path
+
+The browser milestone requires only local Python and Chrome plus access to EspoCRM. The account-free plan evaluates a local LLM in Milestone 2, then local speech recognition, voice activity detection, and synthesis in Milestone 3. Keep the same typed browser operations, turn invalidation, and save authorization. Run the reviewer UI on localhost for a screen-shared demo or reviewer setup. Cloud Realtime and hosted deployment remain options if access and budget are approved.
