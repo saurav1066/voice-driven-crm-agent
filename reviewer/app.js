@@ -12,6 +12,9 @@ let microphone;
 let audioContext;
 let playback;
 let captureReady = false;
+let holdToTalk = false;
+let recording = false;
+const talk = $("talk");
 const access = new URLSearchParams(location.hash.slice(1)).get("access");
 
 function setStatus(state, text) {
@@ -23,6 +26,10 @@ function setControls(active, ready = false) {
   $("start-voice").hidden = active;
   $("start-text").hidden = active;
   $("end").hidden = !active;
+  $("talk-setting").hidden = active;
+  talk.hidden = !active || !holdToTalk;
+  talk.disabled = !ready;
+  $("talk-help").hidden = talk.hidden;
   $("end").disabled = false;
   $("send").disabled = !ready;
   input.disabled = !ready;
@@ -54,7 +61,7 @@ async function openMicrophone() {
   audioContext.createMediaStreamSource(microphone).connect(capture);
   capture.connect(audioContext.destination);
   capture.port.onmessage = ({ data }) => {
-    if (!captureReady || ending || socket?.readyState !== WebSocket.OPEN) return;
+    if (!captureReady || ending || (holdToTalk && !recording) || socket?.readyState !== WebSocket.OPEN) return;
     if (socket.bufferedAmount > 40_000) {
       setStatus("error", "Audio connection is too slow. Start a new session.");
       socket.close();
@@ -66,11 +73,29 @@ async function openMicrophone() {
 
 function closeMicrophone() {
   captureReady = false;
+  releaseTalk();
   microphone?.getTracks().forEach((track) => track.stop());
   microphone = undefined;
   stopPlayback(playback?.id);
   if (audioContext) void audioContext.close().catch(() => {});
   audioContext = undefined;
+}
+
+function pressTalk() {
+  if (talk.disabled || recording) return;
+  recording = true;
+  talk.dataset.recording = "true";
+  talk.textContent = "Recording…";
+}
+
+function releaseTalk(commit = false) {
+  if (!recording) return;
+  recording = false;
+  talk.dataset.recording = "false";
+  talk.textContent = "Hold to talk";
+  if (socket?.readyState === WebSocket.OPEN && !ending) {
+    socket.send(JSON.stringify({ kind: commit ? "audio_commit" : "audio_cancel" }));
+  }
 }
 
 function stopPlayback(id) {
@@ -142,6 +167,7 @@ async function start(selectedMode) {
     return;
   }
   mode = selectedMode;
+  holdToTalk = mode === "voice" && $("hold-mode").checked;
   ending = false;
   transcript.replaceChildren();
   frame.hidden = true;
@@ -170,7 +196,9 @@ async function start(selectedMode) {
     $("end").disabled = false;
   }
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const connection = new WebSocket(`${protocol}//${location.host}/session?mode=${mode}`);
+  const parameters = new URLSearchParams({ mode });
+  if (holdToTalk) parameters.set("talk", "hold");
+  const connection = new WebSocket(`${protocol}//${location.host}/session?${parameters}`);
   connection.onopen = () => { if (access) connection.send(access); };
   socket = connection;
   connection.onmessage = ({ data }) => {
@@ -197,6 +225,27 @@ async function start(selectedMode) {
   };
 }
 
+talk.onpointerdown = (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  talk.setPointerCapture(event.pointerId);
+  pressTalk();
+};
+talk.onpointerup = (event) => { if (event.isPrimary) releaseTalk(true); };
+talk.onpointercancel = () => releaseTalk();
+talk.onlostpointercapture = () => releaseTalk();
+talk.onkeydown = (event) => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  event.preventDefault();
+  pressTalk();
+};
+talk.onkeyup = (event) => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  event.preventDefault();
+  releaseTalk(true);
+};
+talk.onblur = () => releaseTalk();
+window.addEventListener("blur", () => releaseTalk());
+
 $("start-voice").onclick = () => start("voice");
 $("start-text").onclick = () => start("text");
 $("end").onclick = () => {
@@ -217,6 +266,7 @@ $("composer").onsubmit = (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (!text || socket?.readyState !== WebSocket.OPEN) return;
+  releaseTalk();
   socket.send(JSON.stringify({ kind: "text", text }));
   input.value = "";
   input.focus();

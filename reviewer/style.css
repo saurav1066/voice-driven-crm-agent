@@ -58,3 +58,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   .viewport { min-height: 0; }
   .conversation { min-height: 420px; }
 }
+
+#talk-setting { display: flex; align-items: center; gap: 8px; }
+#hold-mode { width: auto; min-height: 0; flex: none; }
+#talk { touch-action: none; user-select: none; }
+#talk[data-recording="true"] { background: #eaf0f7; border-color: #eaf0f7; }
