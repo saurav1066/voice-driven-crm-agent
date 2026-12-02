@@ -29,6 +29,17 @@ class VoiceTurnTests(unittest.TestCase):
         self.assertEqual(turn.pcm, self.silence * 5 + self.speech * 6 + self.silence * 5)
         self.assertEqual(turn.last_speech_at, 10)
 
+    def test_manual_turn_waits_for_release_through_a_pause(self):
+        for index in range(7):
+            self.assertIsNone(self.detector.feed(self.speech, index, auto_finish=False))
+        for index in range(7, 37):
+            self.assertIsNone(self.detector.feed(self.silence, index, auto_finish=False))
+        for index in range(37, 45):
+            self.assertIsNone(self.detector.feed(self.speech, index, auto_finish=False))
+        turn = self.detector.finish()
+        self.assertEqual(turn.pcm, self.speech * 7 + self.silence * 30 + self.speech * 8)
+        self.assertEqual(turn.last_speech_at, 44)
+
     def test_isolated_noise_does_not_open_a_turn(self):
         for index in range(40):
             frame = self.speech if index % 3 != 2 else self.silence

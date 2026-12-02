@@ -15,6 +15,8 @@ ollama pull qwen3:4b
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Select **Start voice** and allow microphone access when Chrome prompts you. The first voice session downloads the Whisper English model (about 141 MiB). Wait for **Listening** before speaking.
 
+In a noisy room, select **Use push-to-talk** before starting voice. Hold the button while speaking, then release to send one turn. With the button focused, you can also hold Space or Enter. Hands-free listening is the default.
+
 ## Try a contact
 
 The agent supports first name, last name, and email. Only the last name is required.

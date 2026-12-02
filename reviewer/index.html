@@ -43,8 +43,13 @@
         <div class="controls">
           <button id="start-voice" class="primary" type="button">Start voice</button>
           <button id="start-text" type="button">Start text</button>
+          <button id="talk" class="primary" type="button" aria-describedby="talk-help" hidden>Hold to talk</button>
           <button id="end" type="button" hidden>End session</button>
         </div>
+        <label id="talk-setting" class="hint session-note">
+          <input id="hold-mode" type="checkbox"> Use push-to-talk
+        </label>
+        <p id="talk-help" class="hint session-note" hidden>Hold the button, Space, or Enter while speaking. Release to send.</p>
         <p class="hint session-note">Supported fields: first name, last name (required), and email. Use headphones for voice interruptions.</p>
       </section>
     </div>

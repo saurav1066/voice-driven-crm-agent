@@ -21,7 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from browser_audio import render_speech
 from crm_browser import DEMO_URL, ContactBrowser
 from text_agent import LocalModel, TextAgent
-from voice_agent import FRAME_SAMPLES, TurnDetector, VoiceSession, load_transcriber
+from voice_agent import FRAME_SAMPLES, TurnDetector, Utterance, VoiceSession, load_transcriber
 
 ASSETS = Path(__file__).with_name("reviewer")
 PUBLIC_ORIGIN = os.environ.get("REVIEWER_ORIGIN", "").rstrip("/")
@@ -63,7 +63,9 @@ async def index() -> FileResponse:
     return FileResponse(ASSETS / "index.html", headers={"Cache-Control": "no-store"})
 
 
-async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> None:
+async def run_session(
+    socket: WebSocket, browser: Browser, with_voice: bool, *, hold_to_talk: bool = False,
+) -> None:
     outbox: asyncio.Queue[Event] = asyncio.Queue()
     page: Page | None = None
     closing = False
@@ -119,6 +121,7 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
             detector = TurnDetector()
             revision = 0
             tentative = False
+            clipped: Utterance | None = None
 
             async def speak_in_browser(text: str) -> None:
                 nonlocal audio_id
@@ -154,22 +157,25 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
                 task.add_done_callback(turn_done)
 
             async def receive() -> None:
-                nonlocal detector, revision, tentative
+                nonlocal detector, revision, tentative, clipped
                 while True:
                     message = await socket.receive()
                     if message["type"] == "websocket.disconnect":
                         raise WebSocketDisconnect(message.get("code", 1000))
                     frame = message.get("bytes")
                     if frame is not None:
-                        if not with_voice or len(frame) != FRAME_SAMPLES * 2:
+                        if not with_voice or clipped is not None or len(frame) != FRAME_SAMPLES * 2:
                             continue
                         was_active = bool(detector.frames)
-                        turn = detector.feed(frame, perf_counter())
+                        turn = detector.feed(frame, perf_counter(), auto_finish=not hold_to_talk)
                         if not was_active and detector.frames:
                             revision, tentative = voice.browser_speech_started()
                         if turn is not None:
-                            detector = TurnDetector()
-                            start_turn(voice.respond(revision, turn, tentative=tentative))
+                            if hold_to_talk:
+                                clipped = turn
+                            else:
+                                detector = TurnDetector()
+                                start_turn(voice.respond(revision, turn, tentative=tentative))
                         continue
                     raw = message.get("text", "")
                     if len(raw) > 4_000:
@@ -183,6 +189,15 @@ async def run_session(socket: WebSocket, browser: Browser, with_voice: bool) -> 
                     kind = command.get("kind")
                     if kind == "end":
                         return
+                    if hold_to_talk and kind in ("audio_commit", "audio_cancel"):
+                        turn = clipped or detector.finish()
+                        detector = TurnDetector()
+                        clipped = None
+                        if kind == "audio_commit" and turn is not None:
+                            start_turn(voice.respond(revision, turn, tentative=tentative))
+                        else:
+                            notify("listening", "Hold to talk")
+                        continue
                     if kind == "audio_done" and type(command.get("id")) is int:
                         ack = playback_acks.get(command["id"])
                         if ack is not None and not ack.done():
@@ -257,7 +272,10 @@ async def reviewer_session(socket: WebSocket) -> None:
         return
     async with session_lock:
         try:
-            await run_session(socket, socket.app.state.browser, with_voice=mode == "voice")
+            await run_session(
+                socket, socket.app.state.browser, with_voice=mode == "voice",
+                hold_to_talk=mode == "voice" and socket.query_params.get("talk") == "hold",
+            )
         except WebSocketDisconnect:
             pass
         except (Error, OSError, RuntimeError) as exc:

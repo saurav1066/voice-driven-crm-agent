@@ -46,7 +46,15 @@ class TurnDetector:
         self.voiced_frames = 0
         self.last_speech_at = 0.0
 
-    def feed(self, frame: bytes, captured_at: float) -> Utterance | None:
+    def finish(self) -> Utterance | None:
+        if self.voiced_frames < 6:
+            return None
+        end = len(self.frames) - max(0, self.silence - 5)
+        return Utterance(b"".join(self.frames[:end]), self.last_speech_at)
+
+    def feed(
+        self, frame: bytes, captured_at: float, *, auto_finish: bool = True,
+    ) -> Utterance | None:
         vad_speech = self.vad.is_speech(frame, SAMPLE_RATE)
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
         voiced = vad_speech and np.mean(samples * samples) >= MIN_VOICED_RMS ** 2
@@ -66,12 +74,13 @@ class TurnDetector:
             self.silence = 0
         else:
             self.silence += 1
-        if self.silence >= 20:
-            if self.voiced_frames >= 6:
-                return Utterance(b"".join(self.frames[:-15]), self.last_speech_at)
+        if auto_finish and self.silence >= 20:
+            if turn := self.finish():
+                return turn
             self.frames.clear()
             self.pre_roll.clear()
             self.onset = 0
+            self.voiced_frames = 0
         if len(self.frames) >= MAX_TURN_FRAMES:
             return Utterance(b"", self.last_speech_at, too_long=True)
         return None
